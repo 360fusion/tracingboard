@@ -94,6 +94,18 @@ After go-live:
 - [ ] Mobile app: `server.url` and `allowNavigation` to `https://tracingboard.app` (see the app section).
 - [ ] Stripe Connect redirect and webhook URLs on `tracingboard.app`.
 
+## Move the cache to Redis (production first, then staging)
+
+Decided 8 Dec 2026, after a PostgreSQL restart at 06:49 sent a `QueryException` alert: on `CACHE_STORE=database` each queue worker reads the `cache` table every few seconds for the `queue:restart` signal, so any database restart becomes an error alert, and the ops-alert throttle and `/up` heartbeats sit in the database too. Redis 8.10 is already on the droplet. Every site there (production, staging, panoramr, support, tenants) shares the one Redis, so each needs prefixes of its own.
+
+- [ ] Check Redis answers and PHP has the extension, in Forge's Commands tab or over SSH: `redis-cli ping` (PONG) and `php -m | grep redis`.
+- [ ] Forge, site `tracingboard.app`, Environment: set `CACHE_STORE=redis`, `CACHE_PREFIX=tracingboard-prod-cache-`, `REDIS_PREFIX=tracingboard-prod-` (`REDIS_CLIENT=phpredis`, host `127.0.0.1`, port `6379` are the defaults). Save.
+- [ ] Deploy, or run `php artisan optimize` in Forge's Commands tab, so the cached config picks up the new settings.
+- [ ] Restart both queue workers from Forge's Daemons page. `php artisan queue:restart` is not enough this time: it writes the signal to Redis, while the running workers still read the old database cache and would never see it. Until they restart, `/up` fails on the queue heartbeat.
+- [ ] `php artisan app:doctor`: "Cache store" passes; `/up` answers 200 within a minute or two.
+- [ ] Later, once it has run cleanly for a while: empty the old table with `php artisan cache:clear database` (the `cache` and `cache_locks` tables stay; the migration that made them is not undone).
+- [ ] Staging the same way, with `CACHE_PREFIX=tracingboard-staging-cache-` and `REDIS_PREFIX=tracingboard-staging-`.
+
 ## Email sending (needed for newsletters and all emails now)
 
 Emails are now sent from a **queue**, so a worker must be running or nothing is delivered (booking confirmations, invitations, newsletters, receipts).
