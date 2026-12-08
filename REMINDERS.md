@@ -106,6 +106,10 @@ Decided 8 Dec 2026, after a PostgreSQL restart at 06:49 sent a `QueryException` 
 - [ ] Later, once it has run cleanly for a while: empty the old table with `php artisan cache:clear database` (the `cache` and `cache_locks` tables stay; the migration that made them is not undone).
 - [ ] Staging the same way, with `CACHE_PREFIX=tracingboard-staging-cache-` and `REDIS_PREFIX=tracingboard-staging-`.
 
+## Dependency checks
+
+- [ ] CI runs `npm audit --omit=dev` since 8 Dec 2026, because `@capacitor/cli` (a dev package) still needs `tar` ^7 and every 7.x has open advisories. When a Capacitor release moves to tar 8, update `@capacitor/*` and put CI back to plain `npm audit`.
+
 ## Email sending (needed for newsletters and all emails now)
 
 Emails are now sent from a **queue**, so a worker must be running or nothing is delivered (booking confirmations, invitations, newsletters, receipts).
