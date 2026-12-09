@@ -163,6 +163,13 @@ class StaticSiteTest extends TestCase
     public function test_a_lodge_hosting_the_files_itself_sets_the_address_its_links_and_sitemap_use(): void
     {
         $this->club->update(['custom_domain' => null, 'domain_status' => 'pending']);
+        $publishScreen = fn () => $this->actingAs($this->admin)->get(route('admin.pages.publish', ['clubSlug' => $this->club->slug]))->assertOk();
+
+        // With no address and no domain, the Publish screen is told to ask, and a version has no sitemap.
+        $publishScreen()->assertInertia(fn (Assert $page) => $page->where('publishing.site_address', null));
+        $release = $this->build();
+        $this->assertFileDoesNotExist($release->path().'/sitemap.xml');
+        $this->assertStringNotContainsString('<link rel="canonical" href="https://', $this->file($release, 'history/index.html'));
 
         $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'http://lodge.example.org/'])
             ->assertSessionHasErrors('site_url');
@@ -171,6 +178,7 @@ class StaticSiteTest extends TestCase
         $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'https://Lodge.example.org/?x=1#top'])
             ->assertSessionHasNoErrors();
         $this->assertSame('https://lodge.example.org', $this->club->fresh()->settings['static_site_url']);
+        $publishScreen()->assertInertia(fn (Assert $page) => $page->where('publishing.site_address', 'https://lodge.example.org'));
 
         $release = $this->build();
         $this->assertStringContainsString('<link rel="canonical" href="https://lodge.example.org/history">', $this->file($release, 'history/index.html'));

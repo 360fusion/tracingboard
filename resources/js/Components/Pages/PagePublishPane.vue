@@ -30,10 +30,17 @@ const post = (url, data = {}) => {
 };
 
 // Publish now queues a version at once (or starts the one waiting after recent edits), and the screen follows it.
-const buildNow = () => post(`${base.value}/build`);
+const buildNow = () => {
+    if (!autoTargets.value.length || !askAddressFirst()) post(`${base.value}/build`);
+};
 const makeLive = (release) => post(`${base.value}/releases/${release.id}/activate`);
 const setServing = (serve) => post(`${base.value}/serve`, { serve });
-const pushTo = (target) => post(`${base.value}/targets/${target.id}/deploy`);
+const pushTo = (target) => {
+    if (!askAddressFirst()) post(`${base.value}/targets/${target.id}/deploy`);
+};
+const download = (event) => {
+    if (askAddressFirst()) event.preventDefault();
+};
 const githubPages = (target) => post(`${base.value}/targets/${target.id}/github-pages`);
 const removeTarget = (target) => {
     if (!window.confirm(`Remove ${target.name}? Nothing on that server or repository is deleted.`)) return;
@@ -103,6 +110,20 @@ const startAddress = () => {
     addressForm.reset();
     addressShown.value = true;
 };
+const useAddress = (url) => post(`${base.value}/address`, { site_url: url });
+
+// With no address (none given and no domain), a version has no sitemap and its canonical links don't say where the
+// site is, so the first download or send points at the address prompt instead. Previews are never held up.
+const needsAddress = computed(() => !!props.publishing && !data.value.site_address);
+const offeredAddress = computed(() => (data.value.targets || []).map((target) => target.public_url || target.pages_url).find(Boolean) || null);
+const withoutAddress = ref(false);
+const addressPrompt = ref(null);
+const askAddressFirst = () => {
+    if (!needsAddress.value || withoutAddress.value) return false;
+    addressPrompt.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    addressPrompt.value?.querySelector('input')?.focus({ preventScroll: true });
+    return true;
+};
 const saveAddress = () => addressForm.post(`${base.value}/address`, { preserveScroll: true, onSuccess: () => { addressShown.value = false; } });
 
 const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScroll: true, onSuccess: () => { editing.value = false; } });
@@ -114,6 +135,16 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
             <div class="border-b border-slate-200 dark:border-slate-800 pb-4">
                 <h2 class="text-xl font-bold text-slate-900 dark:text-white">Publish as static files</h2>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Builds your website as plain web pages that any web host can serve, with no database or code running behind them. Each build is kept as a version, so you can go back to an earlier one. Events, bookings, the contact form and members-only pages still come from Tracing Board.</p>
+            </div>
+
+            <div v-if="needsAddress" ref="addressPrompt" class="space-y-3 p-4 border border-amber-200 dark:border-amber-800/40 bg-amber-50/60 dark:bg-amber-950/20 rounded-2xl">
+                <p class="text-sm text-amber-900 dark:text-amber-200">Add your website's address before you download or send a version. Search engines and link previews need it to know where your pages live, and it lets each version include a sitemap. Previews work without it.</p>
+                <form class="flex flex-wrap items-end gap-3" @submit.prevent="saveAddress">
+                    <Input v-model="addressForm.site_url" type="url" label="Your website's address" placeholder="https://www.yourlodge.org.uk" hint="If the site lives in a folder, include it, for example https://www.example.org/lodge" :error="addressForm.errors.site_url" class="flex-1 min-w-[16rem]" />
+                    <Button type="submit" :loading="addressForm.processing">Save</Button>
+                    <Button v-if="offeredAddress" variant="secondary" :disabled="busy" @click="useAddress(offeredAddress)">Use {{ offeredAddress }}</Button>
+                </form>
+                <button v-if="!withoutAddress" type="button" class="text-xs font-medium text-amber-900 dark:text-amber-200 hover:underline" @click="withoutAddress = true">Download or send without an address</button>
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
@@ -176,7 +207,7 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
                                 <div v-if="release.status === 'ready'" class="flex flex-wrap justify-end gap-2">
                                     <a :href="`${base}/releases/${release.id}/preview/`" target="_blank" rel="noopener" class="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">Preview</a>
                                     <Button v-if="!release.is_current" size="sm" variant="secondary" :disabled="busy" @click="makeLive(release)">Make live</Button>
-                                    <a :href="`${base}/releases/${release.id}/download`" class="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">Download zip</a>
+                                    <a :href="`${base}/releases/${release.id}/download`" @click="download" class="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">Download zip</a>
                                 </div>
                             </td>
                         </tr>
@@ -210,7 +241,7 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
                 <Button v-if="!editing" size="sm" variant="secondary" @click="startTarget()">Add a destination</Button>
             </div>
 
-            <div class="text-sm text-slate-600 dark:text-slate-300">
+            <div v-if="!needsAddress" class="text-sm text-slate-600 dark:text-slate-300">
                 <form v-if="addressShown" class="flex flex-wrap items-end gap-3" @submit.prevent="saveAddress">
                     <Input v-model="addressForm.site_url" type="url" label="Your website's address" placeholder="https://www.yourlodge.org.uk" hint="If the site lives in a folder, include it, for example https://www.example.org/lodge" :error="addressForm.errors.site_url" class="flex-1 min-w-[16rem]" />
                     <Button type="submit" :loading="addressForm.processing">Save</Button>

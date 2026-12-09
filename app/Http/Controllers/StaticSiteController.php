@@ -273,6 +273,8 @@ class StaticSiteController extends Controller
             'serving' => ! empty($club->settings['static_site_serve']),
             'domain' => ClubDomain::isLive($club) ? $club->custom_domain : null,
             'site_url' => $club->settings['static_site_url'] ?? null,
+            // Null when neither an address nor a domain says where the site lives: the screen asks for one.
+            'site_address' => StaticSiteBuilder::siteAddress($club),
             'releases' => $releases->map(fn (SiteRelease $release) => [
                 'id' => $release->id,
                 'status' => $release->status,
