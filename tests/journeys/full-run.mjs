@@ -6,6 +6,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import { ROOT, BASE, OUT, start, phone, go, fill, tap, find, field, choose, settle, pause } from './lib.mjs';
+import { contrastProblems, menuKeyboardProblems, unreachableProblems } from './site-checks.mjs';
+import { SITE_THEME_KEYS } from '../../resources/js/Support/siteThemes.js';
 
 const UNTIL = process.env.UNTIL || 'Z';
 const LOG = `${ROOT}/storage/logs/laravel.log`;
@@ -1458,6 +1460,40 @@ if (reach('L') && S.slug) {
         const type = await page.evaluate(async (url) => (await fetch(url)).headers.get('content-type'), `/${S.slug}/admin/pages/publish/releases/${S.release}/download`);
         expect(/zip/.test(type || ''), `download is ${type}`);
     });
+    // Accessibility of the built version, on a phone: the menu by keyboard, and every link and button on each page.
+    const preview = `/${S.slug}/admin/pages/publish/releases/${S.release}/preview/`;
+    await check('L4', 'The phone menu opens, keeps focus and closes with Escape', page, async () => {
+        if (!S.release) return 'NC: no version was built';
+        await go(page, preview);
+        const problems = await menuKeyboardProblems(page);
+        expect(!problems.length, problems.join('; '));
+    });
+    await check('L5', 'Every link and button on each page can be reached with Tab', page, async () => {
+        if (!S.release) return 'NC: no version was built';
+        await go(page, preview);
+        const paths = [preview, ...await page.$$eval('#site-menu a[href]', (links) => links.map((a) => new URL(a.href).pathname))];
+        const problems = [];
+        for (const path of [...new Set(paths)]) {
+            await go(page, path);
+            problems.push(...(await unreachableProblems(page)).map((p) => `${path.replace(preview, '/')}: ${p}`));
+        }
+        expect(!problems.length, problems.join('; '));
+    });
+    // Every theme, light and dark, on the lodge's home page (the theme is previewed, not saved).
+    for (const [id, scheme] of [['L6', 'light'], ['L7', 'dark']]) {
+        await check(id, `Text contrast meets WCAG AA in every theme (${scheme})`, page, async () => {
+            await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+            await page.evaluate((s) => localStorage.setItem('superadmin-theme', s), scheme);
+            const problems = [];
+            for (const key of SITE_THEME_KEYS) {
+                await page.goto(`${BASE}/site/${S.slug}?preview_theme=${key}`, { waitUntil: 'networkidle0' });
+                problems.push(...(await contrastProblems(page)).map((p) => `${key}: ${p}`));
+            }
+            await page.evaluate(() => localStorage.setItem('superadmin-theme', 'light'));
+            await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+            expect(!problems.length, `${problems.length} problems: ${problems.slice(0, 5).join('; ')}`);
+        });
+    }
 }
 
 // ---------------------------------------------------------------- report

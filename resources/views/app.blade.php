@@ -55,12 +55,15 @@
                 } catch (e) {}
             })();
         </script>
-        {!! \App\Support\ZiggyScript::render(\App\Http\Middleware\HandleInertiaRequests::routeGroup(auth()->user())) !!}
-        {{-- The text font starts downloading with the page, so text doesn't redraw once it arrives. --}}
-        @unless (app(\Illuminate\Foundation\Vite::class)->isRunningHot())
+        {!! \App\Support\ZiggyScript::render(\App\Http\Middleware\HandleInertiaRequests::routeGroup(auth()->user(), request())) !!}
+        {{-- A lodge's website has a stylesheet of its own, made only from the classes its pages use, and its theme picks
+             its fonts. --}}
+        @php($clubWebsite = \App\Http\Middleware\HandleInertiaRequests::isClubWebsite(request()) && str_starts_with($page['component'] ?? '', 'Public/'))
+        {{-- The app's text font starts downloading with the page, so text doesn't redraw once it arrives. --}}
+        @unless (app(\Illuminate\Foundation\Vite::class)->isRunningHot() || $clubWebsite)
             <link rel="preload" href="{{ \Illuminate\Support\Facades\Vite::asset('public/fonts/inter-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
         @endunless
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @vite([$clubWebsite ? 'resources/css/site.css' : 'resources/css/app.css', 'resources/js/app.js'])
         @inertiaHead
     </head>
     <body class="font-sans antialiased">

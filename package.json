@@ -11,7 +11,8 @@
         "check:ranges": "node tests/js/report-range-check.mjs && node tests/js/financial-year-check.mjs",
         "check:urls": "node tests/js/accounting-url-check.mjs && node tests/js/page-builder-url-check.mjs && node tests/js/page-builder-settings-check.mjs",
         "check:templates": "node tests/js/template-names-check.mjs",
-        "check:design": "node tests/js/design-check.mjs"
+        "check:design": "node tests/js/design-check.mjs",
+        "check:site-css": "node tests/js/site-css-check.mjs"
     },
     "devDependencies": {
         "@capacitor/cli": "8.6.0",

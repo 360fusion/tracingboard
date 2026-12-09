@@ -89,4 +89,28 @@ class RouteTableTest extends TestCase
             ->assertStatus(409)
             ->assertHeader('X-Inertia-Location');
     }
+
+    public function test_a_visitor_on_a_lodge_website_gets_only_the_public_routes_and_the_website_stylesheet(): void
+    {
+        $club = Club::factory()->create();
+
+        $html = $this->get("/site/{$club->slug}")->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#/site-[\w-]+\.css#', $html);
+        $this->assertDoesNotMatchRegularExpression('#/app-[\w-]+\.css#', $html);
+
+        $table = $this->routeTable("/site/{$club->slug}");
+        $this->assertStringContainsString('"public.event.register"', $table);
+        $this->assertStringNotContainsString('"lodges.index"', $table);
+        $this->assertStringContainsString('"lodges.index"', $this->routeTable('/contact'));
+    }
+
+    public function test_leaving_a_lodge_website_for_the_app_is_a_full_page_load(): void
+    {
+        $club = Club::factory()->create();
+        $this->actingAs(User::factory()->create());
+
+        preg_match('#<script data-page="app" type="application/json">(.*?)</script>#s', $this->get("/site/{$club->slug}")->assertOk()->getContent(), $found);
+
+        $this->get('/lodges', ['X-Inertia' => 'true', 'X-Inertia-Version' => json_decode($found[1], true)['version']])->assertStatus(409);
+    }
 }
