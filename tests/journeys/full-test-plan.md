@@ -193,5 +193,6 @@ New people: Paul Ingram (Provincial Secretary, owner of the Durham group), Ruth 
 | L5 | Secretary | Tab once round each page of the version | Every visible link, button and form field is reached |
 | L6 | Visitor | The home page in every theme, light mode | All text meets WCAG AA contrast (4.5:1, 3:1 for large text) |
 | L7 | Visitor | The home page in every theme, dark mode | All text meets WCAG AA contrast |
+| L8 | Visitor | With the platform not answering, press a booking link on the built home page (it carries an events block) | The visitor stays on the page and is told online booking is unavailable just now |
 
 Not covered here: sending a version to FTP, SFTP, cPanel or GitHub (needs a real server), and real card or PayPal payments (need the providers' test accounts).

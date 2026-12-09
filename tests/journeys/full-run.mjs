@@ -1438,6 +1438,11 @@ if (reach('K')) {
 // ================================================================ L. Website: publishing as plain files
 if (reach('L') && S.slug) {
     const page = pages.sec;
+    // An events block on the home page, so the built version has a booking link that goes to the platform (L8).
+    sql(`update pages set blocks = (blocks::jsonb || '[{"id":"run-events","type":"events_calendar","heading":"Coming up"}]'::jsonb)::json where club_id=${S.clubId} and is_homepage and blocks::text not like '%run-events%'`);
+    // The block lists only events a signed-out visitor may see: the members' Ladies festival is shown publicly for section L.
+    const evVisibility = S.ev ? sql(`select visibility from events where id=${S.ev}`) : null;
+    if (S.ev) sql(`update events set visibility='public' where id=${S.ev}`);
     await check('L1', 'Publish now builds a version that becomes ready', page, async () => {
         await go(page, `/${S.slug}/admin/pages/publish`);
         await press(page, 'Publish now');
@@ -1480,6 +1485,30 @@ if (reach('L') && S.slug) {
         expect(!problems.length, problems.join('; '));
     });
     // Every theme, light and dark, on the lodge's home page (the theme is previewed, not saved).
+    await check('L8', 'With the platform down, a booking link on the built site stays put and says booking is unavailable', page, async () => {
+        if (!S.release) return 'NC: no version was built';
+        // The platform "goes down" for this tab: its up-check fails, as it would from a lodge's own host. The preview
+        // needs the Secretary signed in, so it is their tab, put back afterwards.
+        const p = page;
+        const failPing = (r) => (r.isInterceptResolutionHandled() ? null : r.url().includes('/api/v1/ping') ? r.abort() : r.continue());
+        await p.setRequestInterception(true);
+        p.on('request', failPing);
+        try {
+            await go(p, preview);
+            await p.evaluate(() => sessionStorage.clear());
+            const link = await p.evaluateHandle(() => [...document.querySelectorAll('a[href]')].find((a) => /\/events\//.test(a.getAttribute('href') || '')) || null);
+            if (!link.asElement()) return 'NC: the built home page has no booking link';
+            const before = p.url();
+            await link.asElement().click();
+            await settle(p, 1500);
+            expect(p.url() === before, `went to ${p.url()}`);
+            await see(p, 'Online booking is unavailable just now');
+        } finally {
+            p.off('request', failPing);
+            await p.setRequestInterception(false);
+        }
+    });
+    if (S.ev && evVisibility) sql(`update events set visibility='${evVisibility}' where id=${S.ev}`);
     for (const [id, scheme] of [['L6', 'light'], ['L7', 'dark']]) {
         await check(id, `Text contrast meets WCAG AA in every theme (${scheme})`, page, async () => {
             await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
@@ -1503,7 +1532,7 @@ async function finish() {
     const mins = ((Date.now() - t0) / 60000).toFixed(1);
     const lines = [
         '# Full run report', '',
-        `Run ${new Date().toISOString().slice(0, 16).replace('T', ' ')} against ${BASE}, ${mins} minutes. Plan: tests/journeys/full-test-plan.md.`, '',
+        `Run started ${new Date(t0).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' })} (UK time) against ${BASE}, ${mins} minutes. Plan: tests/journeys/full-test-plan.md.`, '',
         `**PASS ${count('PASS')} / FAIL ${count('FAIL')} / NOT COVERED ${count('NOT COVERED')}**`, '',
         '| ID | Result | Check | Detail |', '|---|---|---|---|',
         ...results.map((r) => `| ${r.id} | ${r.status} | ${r.title.replace(/\|/g, '/')} | ${r.detail.replace(/\|/g, '/')} |`), '',
