@@ -143,6 +143,18 @@ class StaticSiteTest extends TestCase
         $this->assertSame($this->admin->id, auth()->id());
     }
 
+    public function test_a_build_on_a_password_protected_staging_site_still_renders_its_pages(): void
+    {
+        config(['app.staging_password' => ['user' => 'staging', 'password' => 'test-staging-password']]);
+        // Visitors without the password are still stopped.
+        $this->get('/site/lodge-of-fraternity/history')->assertUnauthorized();
+
+        $release = $this->build();
+
+        $this->assertSame('ready', $release->status, (string) $release->error);
+        $this->assertStringContainsString('Founded in 1899', $this->file($release, 'history/index.html'));
+    }
+
     public function test_a_build_carries_only_the_public_sites_code(): void
     {
         $release = $this->build();

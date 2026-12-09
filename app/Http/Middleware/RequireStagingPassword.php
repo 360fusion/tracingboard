@@ -30,8 +30,10 @@ class RequireStagingPassword
     {
         $password = (string) config('app.staging_password.password');
 
-        // A signed address is already unguessable; the website builder's headless Chrome opens pages that way.
-        if ($password === '' || app()->isProduction() || $request->is(...self::OPEN_PATHS) || $request->hasValidSignature()) {
+        // A signed address is already unguessable; the website builder's headless Chrome opens pages that way. The builder
+        // also renders each page inside the app, marked with the `static_site` attribute, which no visitor can set.
+        if ($password === '' || app()->isProduction() || $request->is(...self::OPEN_PATHS) || $request->hasValidSignature()
+            || $request->attributes->has('static_site')) {
             return $next($request);
         }
 
