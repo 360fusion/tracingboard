@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -357,6 +358,16 @@ class StaticSiteTest extends TestCase
 
         $this->postJson(route('public.site.contact_form', ['clubSlug' => $this->club->slug]), ['email' => 'not-an-email'])
             ->assertUnprocessable()->assertJsonValidationErrors('email');
+    }
+
+    public function test_the_platform_check_answers_any_site_with_no_session_or_cookie(): void
+    {
+        $this->assertNotContains('web', Route::getRoutes()->getByName('api.ping')->gatherMiddleware());
+
+        $response = $this->withHeaders(['Origin' => 'https://www.fraternity.example'])->get(route('api.ping'))
+            ->assertNoContent()
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+        $this->assertSame([], $response->headers->getCookies());
     }
 
     public function test_an_ftp_push_sends_changed_files_pages_last_and_only_removes_what_it_sent(): void

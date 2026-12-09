@@ -66,7 +66,7 @@ const buttonLabel = computed(() => props.block.button_label || 'Download');
             <UiIcon name="lock" :size="20" />
             <div class="space-y-1">
                 <p :class="['font-bold', theme.headingText]">These documents are for members.</p>
-                <p :class="['text-sm', theme.bodyText]"><a href="/login" class="underline font-semibold">Log in</a> to view them.</p>
+                <p :class="['text-sm', theme.bodyText]"><a :href="`${$page.props.staticSite?.platform || ''}/login`" class="underline font-semibold">Log in</a> to view them.</p>
             </div>
         </div>
 

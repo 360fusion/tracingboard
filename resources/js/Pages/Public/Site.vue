@@ -9,6 +9,7 @@ import CookieNotice from '@/Components/Site/CookieNotice.vue';
 import LatestNewsSidebar from '@/Components/Site/LatestNewsSidebar.vue';
 import UiIcon from '@/Components/Ui/UiIcon.vue';
 import { themeClasses, withSiteStyle, DEFAULT_THEME_KEY } from '@/Support/siteThemes';
+import { usePlatformLinkGuard } from '@/Composables/usePlatformCheck';
 
 const props = defineProps({
     club: Object,
@@ -45,6 +46,9 @@ const columnTheme = computed(() => ({ ...theme.value, layout: 'boxed' }));
 const pageTitle = computed(() => `${props.page.meta_title || props.page.title} ${props.site.title_suffix || '- ' + props.club.name}`);
 
 const inertiaPage = usePage();
+
+// On the static website, links to the platform check it answers first; if not, the visitor stays here and is told why.
+const { notice: platformNotice } = usePlatformLinkGuard(inertiaPage.props.staticSite);
 
 const getSiteUrl = (urlPath) => {
     if (!urlPath) return '';
@@ -195,6 +199,12 @@ const getSiteUrl = (urlPath) => {
             :resolve-url="getSiteUrl"
             :interactive="true"
         />
+
+        <div v-if="platformNotice" role="alert" class="fixed inset-x-4 bottom-4 z-[150] mx-auto flex max-w-lg items-start gap-3 rounded-xl border border-white/20 bg-[var(--cm-night)] px-4 py-3 text-sm text-white shadow-lg">
+            <UiIcon name="warning" class="mt-0.5" />
+            <p class="flex-1">{{ platformNotice }}</p>
+            <button type="button" class="shrink-0 font-bold hover:underline" @click="platformNotice = ''">Close</button>
+        </div>
 
         <CookieNotice v-if="site.tracking && !previewTheme && !preview" :tracking="site.tracking" :club-slug="club.slug" />
     </div>
