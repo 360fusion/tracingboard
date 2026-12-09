@@ -206,7 +206,8 @@ const contactSuccessMap = ref({});
 const submitStaticContactForm = async (block, url) => {
     contactForm.clearErrors();
     contactForm.processing = true;
-    const failed = 'Your message could not be sent. Please try again later.';
+    // What was typed stays in the form; the lodge's email is offered for anyone who can't wait.
+    const failed = `Your message could not be sent just now, but what you typed is still here. Please try again later${props.club.contact_email ? ` or email ${props.club.contact_email}` : ''}.`;
     try {
         const response = await fetch(url, {
             method: 'POST',
@@ -220,7 +221,7 @@ const submitStaticContactForm = async (block, url) => {
         } else if (response.status === 422 && body.errors) {
             contactForm.setError(Object.fromEntries(Object.entries(body.errors).map(([field, messages]) => [field, messages[0]])));
         } else {
-            contactForm.setError('message', body.message || failed);
+            contactForm.setError('message', response.status >= 500 ? failed : body.message || failed);
         }
     } catch {
         contactForm.setError('message', failed);
