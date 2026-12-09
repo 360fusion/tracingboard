@@ -4,9 +4,11 @@ namespace App\Support;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Launchpad\Health\Heartbeat;
 use RuntimeException;
+use Throwable;
 
 /**
  * Whether this install is set up to be live: what `php artisan app:doctor` runs after a deploy. Each check says what to
@@ -73,6 +75,15 @@ final class HealthChecks
             $waiting = $oldest !== null && (time() - (int) $oldest) > 600;
             $add('Queue worker', ! $waiting, $waiting ? 'A job has waited over 10 minutes: start or restart the workers (php artisan queue:work --queue=transactional,default,bulk, and a second one with --queue=sites)' : 'Nothing is waiting. One worker must run --queue=transactional,default,bulk and another --queue=sites (website builds and sends)');
         }
+
+        $cache = (string) config('cache.default');
+        try {
+            $answers = Cache::put('app-doctor', true, 10) && Cache::pull('app-doctor') === true;
+        } catch (Throwable $error) {
+            $answers = false;
+            $cache .= ' ('.$error->getMessage().')';
+        }
+        $add('Cache store', $answers && $cache === 'redis', "CACHE_STORE is {$cache}: use redis, with a CACHE_PREFIX and REDIS_PREFIX of this site's own. On database every queue worker asks the database every few seconds whether to restart, so a database restart turns into error alerts");
 
         $failed = DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->count();
         $add('Failed jobs', $failed === 0, "{$failed} job(s) failed in the last day (php artisan queue:failed)");
