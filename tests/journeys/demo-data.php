@@ -30,6 +30,8 @@ $club->forceFill([
 ])->save();
 
 $hall = MasonicHall::firstOrCreate(['name' => 'Riverside Masonic Hall'], ['slug' => 'riverside-masonic-hall', 'address_line_1' => '12 Mill Lane', 'town' => 'Ashford', 'postcode' => 'TN24 8AA', 'country' => 'England']);
+// A second hall with no board, for the hall claim in section J.
+MasonicHall::firstOrCreate(['name' => 'Kingsgate Masonic Hall'], ['slug' => 'kingsgate-masonic-hall', 'address_line_1' => '3 Castle Street', 'town' => 'Dover', 'postcode' => 'CT16 1PT', 'country' => 'England']);
 $own = Lodge::firstOrCreate(['slug' => 'lodge-of-fraternity-4567'], ['club_type_id' => $craft->id, 'name' => 'Lodge of Fraternity', 'number' => '4567', 'status' => 'active', 'masonic_hall_id' => $hall->id]);
 $own->forceFill(['club_id' => $club->id])->save();
 foreach ([['Lodge of Unity', '4421'], ["St Aidan's Lodge", '7310'], ['Wealden Lodge', '9012']] as [$name, $number]) {
@@ -76,3 +78,6 @@ Event::query()->each(function ($event) {
 Club::where('slug', '!=', 'lodge-of-fraternity')->each(fn (Club $other) => $other->users()->detach());
 
 echo "demo data ready\n";
+
+// Provinces (for the province group in section J/K of the full run); the main seeder leaves them out.
+(new Database\Seeders\ProvinceSeeder)->run();

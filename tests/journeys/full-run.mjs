@@ -10,7 +10,7 @@ import { ROOT, BASE, OUT, start, phone, go, fill, tap, find, field, choose, sett
 const UNTIL = process.env.UNTIL || 'Z';
 const LOG = `${ROOT}/storage/logs/laravel.log`;
 const ACCOUNTS = `${ROOT}/tests/journeys/accounts.local.json`;
-const ENV = { ...process.env, DB_DATABASE: 'club_manager_demo', QUEUE_CONNECTION: 'sync', MAIL_MAILER: 'log', APP_URL: BASE, EVENTS_ONLINE_PAYMENTS: 'true' };
+const ENV = { ...process.env, DB_DATABASE: 'club_manager_demo', QUEUE_CONNECTION: 'sync', MAIL_MAILER: 'log', APP_URL: BASE, EVENTS_ONLINE_PAYMENTS: 'true', PUBLIC_REGISTRATION: 'true' };
 
 // ---------------------------------------------------------------- helpers
 
@@ -167,6 +167,14 @@ const people = {
     member2: { name: 'Gareth Owen', email: 'run-member2@example.com', role: 'Invited member; going without dining, tries to add dining after the cut-off' },
     member3: { name: 'Simon Reeve', email: 'run-member3@example.com', role: 'Invited member; sends apologies, then changes to going; waiting list' },
     joiner: { name: 'Keith Barlow', email: 'run-joiner@example.com', role: 'Signs up with the lodge join link; approved by the Secretary' },
+    unityOwner: { name: 'Olivia Grant', email: 'run-unity-owner@example.com', role: 'Set up from HQ as owner of Lodge of Unity' },
+    unityMember: { name: 'Nathan Cole', email: 'run-unity-member@example.com', role: 'Invited as a member from the HQ account page' },
+    cancelled: { name: 'Owen Price', email: 'run-cancelled@example.com', role: 'Invited from HQ, then the invitation cancelled' },
+    hallOwner: { name: 'Helen Booth', email: 'run-hall@example.com', role: 'Set up from HQ as owner of Riverside Masonic Hall' },
+    hallSecretary: { name: 'Frank Doyle', email: 'run-hall-secretary@example.com', role: 'Invited by the hall board as Secretary' },
+    hallClaimant: { name: 'Claire Ward', email: 'run-hall-claim@example.com', role: 'Claims Kingsgate Masonic Hall from the directory' },
+    provSecretary: { name: 'Paul Ingram', email: 'run-province@example.com', role: 'Owner of the Durham province group' },
+    sectionAdmin: { name: 'Ruth Hayes', email: 'run-section@example.com', role: 'Appointed admin of Durham Royal Arch' },
 };
 for (const p of Object.values(people)) p.password = password();
 const saveAccounts = () => {
@@ -401,6 +409,7 @@ const reach = (section) => section <= UNTIL;
 
 
 const uid = (who) => sql(`select id from users where email='${people[who].email}'`);
+const lodgeHour = () => Number(sql(`select extract(hour from now() at time zone 'Europe/London')`));
 const uidOf = (email) => sql(`select id from users where email='${email}'`);
 
 // ================================================================ B. Lodge setup
@@ -584,6 +593,7 @@ if (reach('C') && S.slug) {
     });
     await check('C12', 'After the cut-off: numbers go to the Secretary, and count, menu and dietary needs to the caterer', null, async () => {
         sql(`update meetings set rsvp_cutoff_at = now() - interval '1 hour' where id=${S.m1}`);
+        if (lodgeHour() < 9) return 'NC: before 9am lodge time, the command sends nothing yet';
         artisan('app:send-meeting-replies');
         const stamped = sql(`select numbers_sent_at is not null from meetings where id=${S.m1}`);
         expect(stamped === 't', 'numbers_sent_at not set');
@@ -606,6 +616,7 @@ if (reach('C') && S.slug) {
         expect(st === 'attending_meeting_only', `reply became ${st}`);
     });
     await check('C14', 'After the numbers have gone, a change is emailed to the Secretary', pages.member3, async () => {
+        if (lodgeHour() < 9) return 'NC: before 9am lodge time, the command sends nothing yet';
         const before = mailsTo(people.secretary.email).length;
         const p = pages.member3;
         await go(p, summons);
@@ -1170,6 +1181,282 @@ if (reach('H') && S.slug) {
         const body = await text(p);
         expect([403, 404].includes(code) || !body.includes('Alan Visitor'), `wrong token answered ${code}`);
         await p.close();
+    });
+}
+
+// ---------------------------------------------------------------- helpers for I to L
+/** Opens the newest invitation emailed to `person`, chooses their password and returns the signed-in page. */
+async function acceptInvite(person) {
+    const p = await phone(browser);
+    await go(p, linkIn(lastMail(person.email, /invited/i), /\/invite\//));
+    const pw = await p.$$('input[type=password]');
+    expect(pw.length >= 1, 'invite page has no password field');
+    for (const input of pw) await input.type(person.password);
+    await p.click('button[type=submit]');
+    await settle(p, 1000);
+    expect(!p.url().includes('/invite/') && !p.url().includes('/login'), `still on ${p.url()}`);
+    return p;
+}
+/** Fills a field inside the open pop-up (pages can have a second form with the same labels). */
+async function fillModal(page, label, value) {
+    const input = await page.evaluateHandle((label) => {
+        const dialog = [...document.querySelectorAll('[role=dialog]')].find((d) => d.offsetParent !== null || d.getClientRects().length);
+        const l = dialog && [...dialog.querySelectorAll('label')].find((x) => x.innerText.replace('*', '').trim() === label);
+        return l ? (l.control || dialog.querySelector(`#${CSS.escape(l.htmlFor)}`)) : null;
+    }, label);
+    expect(input.asElement(), `no "${label}" in the pop-up on ${page.url()}`);
+    await input.asElement().evaluate((e) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); });
+    await input.asElement().type(value);
+}
+const pivotOf = (email, clubId) => sql(`select role||'/'||status from club_user cu join users u on u.id=cu.user_id where u.email='${email}' and club_id=${clubId}`);
+const refused = async (page, url) => {
+    const code = await status(page, url);
+    expect([403, 404].includes(code) || !new URL(page.url()).pathname.startsWith(url), `${url} answered ${code} on ${page.url()}`);
+};
+
+// ================================================================ I. HQ: setting up accounts and invitations
+if (reach('I')) {
+    const page = pages.sa;
+    const unity = people.unityOwner;
+    await check('I1', 'HQ home: Set up account for Lodge of Unity invites its owner', page, async () => {
+        await go(page, '/superadmin');
+        await press(page, 'Set up account');
+        await choose(page, 'What is it?', 'Craft Lodge');
+        await fillModal(page, 'Find it in the directory', 'Unity');
+        await settle(page, 900);
+        await press(page, 'Lodge of Unity', '[role=dialog] button');
+        await fillModal(page, 'Their name', unity.name);
+        await fillModal(page, 'Their email', unity.email);
+        await press(page, 'Send invitation', '[role=dialog] button');
+        S.unityId = sql("select club_id from lodges where slug='lodge-of-unity-4421'");
+        expect(S.unityId, 'Lodge of Unity has no account');
+        S.unitySlug = sql(`select slug from clubs where id=${S.unityId}`);
+        expect(pivotOf(unity.email, S.unityId) === 'owner/pending', `access is ${pivotOf(unity.email, S.unityId)}`);
+    });
+    await check('I2', "Olivia's invitation says who invited her, as what, what she can do and where to sign in", null, async () => {
+        const mail = lastMail(unity.email, /invited/i);
+        for (const needle of [people.superadmin.name, 'as an owner', 'reply to summonses', '/login', unity.email]) {
+            expect(mail.body.includes(needle), `"${needle}" not in the email`);
+        }
+        expect(!mail.body.includes('lodge directory up to date'), 'a lodge invitation carries the hall wording');
+    });
+    await check('I3', 'Invitations page lists Olivia as Invited, linked to the account page', page, async () => {
+        await go(page, '/superadmin/invitations');
+        await see(page, unity.name, 'Invited');
+        await press(page, 'Lodge of Unity', 'a');
+        expect(page.url().includes(`/superadmin/accounts/${S.unityId}`), `the account name went to ${page.url()}`);
+    });
+    await check('I4', 'Account page: Invite member invites Nathan as a member', page, async () => {
+        await go(page, `/superadmin/accounts/${S.unityId}`);
+        await press(page, 'Invite member');
+        await fillModal(page, 'Their name', people.unityMember.name);
+        await fillModal(page, 'Their email', people.unityMember.email);
+        await press(page, 'Send invitation', '[role=dialog] button');
+        expect(pivotOf(people.unityMember.email, S.unityId) === 'member/pending', `access is ${pivotOf(people.unityMember.email, S.unityId)}`);
+        expect(sql(`select count(*) from club_acc_members where club_id=${S.unityId} and email='${people.unityMember.email}'`) === '1', 'not on the roster');
+        lastMail(people.unityMember.email, /invited/i);
+    });
+    await check('I5', 'Olivia accepts and lands on the lodge admin dashboard', null, async () => {
+        pages.unityOwner = await acceptInvite(unity);
+        expect(new URL(pages.unityOwner.url()).pathname === `/${S.unitySlug}/admin/dashboard`, `landed on ${pages.unityOwner.url()}`);
+    });
+    await check('I6', 'Nathan accepts and lands in the member area', null, async () => {
+        const p = await acceptInvite(people.unityMember);
+        expect(!p.url().includes('/admin'), `a member landed on ${p.url()}`);
+        await p.close();
+    });
+    await check('I7', 'Account page shows Olivia and Nathan signed in', page, async () => {
+        await go(page, `/superadmin/accounts/${S.unityId}`);
+        const body = await see(page, 'Olivia Grant', 'Nathan Cole');
+        expect((body.match(/Signed in/g) || []).length >= 2, 'fewer than two people show as signed in');
+    });
+    await check('I8', "Cancelling Owen's invitation removes him and kills his link", page, async () => {
+        // The Invitations page lists the people who run an account, so Owen is invited as a second owner from the lodge directory.
+        await go(page, '/superadmin/lodges?q=Unity');
+        await pressIn(page, 'Lodge of Unity', 'Invite to account');
+        await fillModal(page, 'Name', people.cancelled.name);
+        await fillModal(page, 'Email', people.cancelled.email);
+        await press(page, 'Send invitation', '[role=dialog] button');
+        const link = linkIn(lastMail(people.cancelled.email, /invited/i), /\/invite\//);
+        await go(page, '/superadmin/invitations?status=invited');
+        await pressIn(page, people.cancelled.email, 'Cancel');
+        expect(pivotOf(people.cancelled.email, S.unityId) === '', `still on the account: ${pivotOf(people.cancelled.email, S.unityId)}`);
+        const p = await phone(browser);
+        await go(p, link);
+        expect(p.url().includes('/login') || /invalid|used/i.test(await text(p)), `the cancelled link still opened ${p.url()}`);
+        await p.close();
+    });
+    await check('I9', 'Lodge directory names open the HQ listing or account page', page, async () => {
+        await go(page, '/superadmin/lodges?q=Aidan');
+        await press(page, "St Aidan's Lodge", 'a');
+        expect(page.url().includes('/superadmin/lodges/'), `went to ${page.url()}`);
+        await see(page, 'no account yet', 'Set up account');
+        if (!S.clubId) return 'NC: no Wealden account to open';
+        await go(page, '/superadmin/lodges?q=Wealden');
+        await press(page, 'Wealden Lodge', 'a');
+        expect(page.url().includes(`/superadmin/accounts/${S.clubId}`), `went to ${page.url()}`);
+        await see(page, 'Richard Ashworth', 'Members');
+    });
+    await check('I10', 'Clubs and plans and Invitations both offer Set up account', page, async () => {
+        for (const url of ['/superadmin/clubs', '/superadmin/invitations']) {
+            await go(page, url);
+            await see(page, 'Set up account');
+        }
+    });
+    await check('I11', 'The old /admin/analytics address goes to /admin/dashboard', pages.sec, async () => {
+        if (!S.slug) return 'NC: no Wealden account';
+        await go(pages.sec, `/${S.slug}/admin/analytics`);
+        expect(new URL(pages.sec.url()).pathname === `/${S.slug}/admin/dashboard`, `ended on ${pages.sec.url()}`);
+    });
+}
+
+// ================================================================ J. Halls
+if (reach('J')) {
+    const page = pages.sa;
+    const helen = people.hallOwner;
+    await check('J1', 'HQ sets up a board for Riverside Masonic Hall; the invite is worded for a hall', page, async () => {
+        await go(page, '/superadmin/masonic-halls');
+        await pressIn(page, 'Riverside Masonic Hall', 'Set up board');
+        await fillModal(page, 'Name', helen.name);
+        await fillModal(page, 'Email', helen.email);
+        await press(page, 'Send invitation', '[role=dialog] button');
+        S.hallId = sql("select club_id from masonic_halls where slug='riverside-masonic-hall'");
+        expect(S.hallId, 'the hall has no account');
+        S.hallSlug = sql(`select slug from clubs where id=${S.hallId}`);
+        expect(pivotOf(helen.email, S.hallId) === 'owner/pending', `access is ${pivotOf(helen.email, S.hallId)}`);
+        const mail = lastMail(helen.email, /invited/i);
+        expect(!mail.body.includes('summonses'), 'the hall invitation talks about summonses');
+        expect(mail.body.includes('lodge directory'), 'the hall invitation lacks the hall wording');
+    });
+    await check('J2', 'Helen accepts and lands on the hall admin', null, async () => {
+        pages.hall = await acceptInvite(helen);
+        expect(pages.hall.url().includes(`/${S.hallSlug}/admin/hall`), `landed on ${pages.hall.url()}`);
+    });
+    await check('J3', 'The hall lists the lodges that meet there', pages.hall, async () => {
+        await go(pages.hall, `/${S.hallSlug}/admin/lodges`);
+        await see(pages.hall, 'Wealden Lodge');
+    });
+    await check('J4', 'The hall board invites Frank as Secretary', pages.hall, async () => {
+        await go(pages.hall, `/${S.hallSlug}/admin/board`);
+        await form(pages.hall, { 'Name': people.hallSecretary.name, 'Email': people.hallSecretary.email, 'Office': 'Secretary' });
+        await settle(pages.hall, 400);
+        await press(pages.hall, 'Send invitation');
+        const row = sql(`select role||'/'||coalesce(committee_role,'') from club_user cu join users u on u.id=cu.user_id where u.email='${people.hallSecretary.email}' and club_id=${S.hallId}`);
+        expect(row === 'coach/Secretary', `Frank is ${row}`);
+        lastMail(people.hallSecretary.email, /invited/i);
+    });
+    await check('J5', 'Helen publishes a hall event for members of lodges that meet there', pages.hall, async () => {
+        const p = pages.hall;
+        await go(p, `/${S.hallSlug}/admin/events/create`);
+        await fill(p, 'Event status', 'upcoming');
+        await form(p, { 'Title': 'Hall quiz night', 'Description': 'A quiz for every lodge at Riverside.', 'Venue or building': 'Riverside Masonic Hall', 'Town or city': 'Ashford', 'Starts': `${ymd(days(30))}T19:30`, 'Total places': '40' });
+        await choose(p, 'Who can see this event', 'Members of lodges that meet here');
+        await press(p, 'Save event');
+        const row = sqlRows(`select id, status, visibility from events where club_id=${S.hallId} and title='Hall quiz night'`)[0];
+        expect(row && row[1] === 'upcoming' && row[2] === 'club', `event is ${row}`);
+        S.hallEvent = row[0];
+    });
+    await check('J6', "A Wealden member sees the hall's event", pages.member, async () => {
+        if (!pages.member) return 'NC: no Wealden member page';
+        await go(pages.member, '/members/calendar');
+        const body = await text(pages.member);
+        if (!body.includes('Hall quiz night')) {
+            await go(pages.member, '/members/dashboard');
+        }
+        await see(pages.member, 'Hall quiz night');
+    });
+    await check('J7', "Helen is refused Wealden Lodge's admin", pages.hall, async () => {
+        if (!S.slug) return 'NC: no Wealden account';
+        await refused(pages.hall, `/${S.slug}/admin/members`);
+    });
+    const claire = people.hallClaimant;
+    await check('J8', 'Claire claims Kingsgate Masonic Hall from the directory', null, async () => {
+        const p = await signUp(browser, claire.name, claire.email, claire.password);
+        await signIn(p, claire.email, claire.password);
+        await go(p, '/lodges/halls/kingsgate-masonic-hall');
+        await press(p, 'Ask to manage it here', 'a');
+        await choose(p, 'Your part in the hall', 'Hall secretary or manager');
+        await fill(p, 'Why you are asking', 'I run Kingsgate hall and would like to keep its details and events up to date.');
+        await tick(p, 'I have a part in running this hall');
+        await press(p, 'Send my claim');
+        expect(sql(`select count(*) from hall_claims c join users u on u.id=c.user_id where u.email='${claire.email}' and c.status='pending'`) === '1', 'no pending hall claim');
+        await p.close();
+    });
+    await check('J9', 'HQ approves the hall claim; Claire owns the new hall account', page, async () => {
+        await go(page, '/superadmin/lodge-claims');
+        await pressIn(page, 'Kingsgate Masonic Hall', 'Approve…');
+        await press(page, 'Confirm');
+        const clubId = sql("select club_id from masonic_halls where slug='kingsgate-masonic-hall'");
+        expect(clubId, 'Kingsgate has no account');
+        expect(pivotOf(claire.email, clubId) === 'owner/active', `Claire is ${pivotOf(claire.email, clubId)}`);
+    });
+}
+
+// ================================================================ K. Province groups and sections
+if (reach('K')) {
+    const page = pages.sa;
+    const paul = people.provSecretary;
+    await check('K1', 'HQ creates the Durham province group and invites its Provincial Secretary', page, async () => {
+        const durham = sql("select id from provinces where code='durham'");
+        expect(durham, 'no Durham province');
+        await go(page, `/superadmin/provinces/${durham}`);
+        await fill(page, 'Name', paul.name);
+        await fill(page, 'Email address', paul.email);
+        await press(page, 'Create group and invite');
+        S.groupId = sql(`select c.id from clubs c join club_types t on t.id=c.club_type_id where t.code='province_group' and c.province_id=${durham}`);
+        expect(S.groupId, 'no group made');
+        S.groupSlug = sql(`select slug from clubs where id=${S.groupId}`);
+        expect(pivotOf(paul.email, S.groupId) === 'owner/pending', `Paul is ${pivotOf(paul.email, S.groupId)}`);
+    });
+    await check('K2', 'Paul accepts and lands on the Sections page', null, async () => {
+        pages.prov = await acceptInvite(paul);
+        expect(pages.prov.url().includes(`/${S.groupSlug}/admin/sections`), `landed on ${pages.prov.url()}`);
+    });
+    await check('K3', 'Paul adds a Royal Arch section', pages.prov, async () => {
+        await choose(pages.prov, 'Order', 'Royal Arch Chapter');
+        await fill(pages.prov, 'Name', 'Durham Royal Arch');
+        await press(pages.prov, 'Add section');
+        S.sectionId = sql(`select id from clubs where parent_club_id=${S.groupId} and name='Durham Royal Arch'`);
+        expect(S.sectionId, 'section not saved');
+    });
+    await check('K4', 'Paul appoints Ruth as admin of the section', pages.prov, async () => {
+        await pressIn(pages.prov, 'Durham Royal Arch', 'Appoint admin');
+        await fillModal(pages.prov, 'Name', people.sectionAdmin.name).catch(async () => { await fill(pages.prov, 'Name', people.sectionAdmin.name); });
+        await fillModal(pages.prov, 'Email', people.sectionAdmin.email).catch(async () => { await fill(pages.prov, 'Email', people.sectionAdmin.email); });
+        await press(pages.prov, 'Send invitation');
+        expect(pivotOf(people.sectionAdmin.email, S.sectionId) === 'admin/pending', `Ruth is ${pivotOf(people.sectionAdmin.email, S.sectionId)}`);
+        lastMail(people.sectionAdmin.email, /invited/i);
+    });
+    await check('K5', "Paul is refused Wealden Lodge's admin", pages.prov, async () => {
+        if (!S.slug) return 'NC: no Wealden account';
+        await refused(pages.prov, `/${S.slug}/admin/members`);
+    });
+}
+
+// ================================================================ L. Website: publishing as plain files
+if (reach('L') && S.slug) {
+    const page = pages.sec;
+    await check('L1', 'Publish now builds a version that becomes ready', page, async () => {
+        await go(page, `/${S.slug}/admin/pages/publish`);
+        await press(page, 'Publish now');
+        let state = '';
+        for (let i = 0; i < 45 && !['ready', 'failed'].includes(state); i++) {
+            await pause(3000);
+            state = sql(`select status from site_releases where club_id=${S.clubId} order by id desc limit 1`);
+        }
+        expect(state === 'ready', `the version is ${state || 'missing'}`);
+        S.release = sql(`select id from site_releases where club_id=${S.clubId} order by id desc limit 1`);
+    });
+    await check('L2', 'The built version can be previewed', page, async () => {
+        if (!S.release) return 'NC: no version was built';
+        const code = await status(page, `/${S.slug}/admin/pages/publish/releases/${S.release}/preview/`);
+        expect(code === 200, `preview answered ${code}`);
+        await see(page, 'Wealden');
+    });
+    await check('L3', 'The built version downloads as a zip', page, async () => {
+        if (!S.release) return 'NC: no version was built';
+        const type = await page.evaluate(async (url) => (await fetch(url)).headers.get('content-type'), `/${S.slug}/admin/pages/publish/releases/${S.release}/download`);
+        expect(/zip/.test(type || ''), `download is ${type}`);
     });
 }
 

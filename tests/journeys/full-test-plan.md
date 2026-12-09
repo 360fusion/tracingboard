@@ -135,3 +135,59 @@ Checks verify the screen first and then the outcome in the database or the mail 
 | H5 | Secretary | /superadmin | Refused |
 | H6 | Visitor | Member and admin pages signed out | Sent to sign in |
 | H7 | Visitor | The private booking link from E6b; a made-up token | Opens with the booking; made-up one shows nothing |
+
+## I. HQ: setting up accounts and invitations
+
+New people: Olivia Grant (owner set up from HQ for Lodge of Unity), Nathan Cole (invited as a member from the account page), Owen Price (invited, then the invitation cancelled).
+
+| ID | Who | Steps | Expected |
+|---|---|---|---|
+| I1 | Superadmin | HQ home, Set up account: Craft Lodge, search "Unity", pick Lodge of Unity, Olivia Grant, send | Lodge of Unity gets an account linked to its listing; Olivia is owner, pending; invite email |
+| I2 | System | Read Olivia's invitation email | Names the inviter and "as an owner", lists what she can do (lodge wording, not hall), says where to sign in and with which email |
+| I3 | Superadmin | Invitations page | Olivia listed as Invited with the account name linking to its details page |
+| I4 | Superadmin | Account details page for Lodge of Unity, Invite member: Nathan Cole | Nathan on the roster and invited with member access; invite email |
+| I5 | Olivia | Opens the emailed link, chooses a password | Lands on the lodge admin dashboard at /lodge-of-unity/admin/dashboard |
+| I6 | Nathan | Opens the emailed link, chooses a password | Lands in the member area, not the admin |
+| I7 | Superadmin | Account details page | Olivia and Nathan both "Signed in" |
+| I8 | Superadmin | Invite member Owen Price, then Cancel his invitation on the Invitations page | Owen removed from the account; his link no longer works |
+| I9 | Superadmin | Lodge directory: open St Aidan's Lodge (no account) and Wealden Lodge (has one) | St Aidan's shows its listing and a Set up account button; Wealden opens its account page with its members |
+| I10 | Superadmin | Clubs and plans, Invitations | Both show the Set up account button |
+| I11 | Secretary | Open /{lodge}/admin/analytics | Sent to /{lodge}/admin/dashboard |
+
+## J. Halls
+
+New people: Helen Booth (hall owner set up from HQ), Frank Doyle (invited by the hall board as Secretary), Claire Ward (claims Kingsgate Masonic Hall from the directory).
+
+| ID | Who | Steps | Expected |
+|---|---|---|---|
+| J1 | Superadmin | Masonic halls, Riverside Masonic Hall, Set up board, Helen Booth | A hall account linked to the hall; Helen owner, pending; invite email worded for a hall (no summonses) |
+| J2 | Helen | Accepts the invitation | Lands on the hall's admin (hall details) |
+| J3 | Helen | Lodges page | Lists the lodges that meet at the hall, Wealden and Fraternity among them |
+| J4 | Helen | Board, invite Frank Doyle as Secretary | Frank invited with Secretary access (coach) and office Secretary |
+| J5 | Helen | Creates and publishes an event for "Members of lodges that meet here" | Saved on the hall with the club audience |
+| J6 | Wealden member | Events in the member area | The hall's event is listed and can be opened |
+| J7 | Helen | Opens Wealden Lodge's admin | Refused: a hall role never reaches a lodge |
+| J8 | Claire | Directory, Kingsgate Masonic Hall, Ask to manage it here, send | A pending hall claim |
+| J9 | Superadmin | Lodge claims, approve the hall claim | Kingsgate gets a hall account with Claire as owner; she is emailed |
+
+## K. Province groups and sections
+
+New people: Paul Ingram (Provincial Secretary, owner of the Durham group), Ruth Hayes (appointed admin of a section).
+
+| ID | Who | Steps | Expected |
+|---|---|---|---|
+| K1 | Superadmin | Provinces, Durham, Province group: Paul Ingram, Create group and invite | A province group for Durham; Paul owner, pending; invite email |
+| K2 | Paul | Accepts the invitation | Lands on the group's Sections page |
+| K3 | Paul | Add section: Royal Arch Chapter, "Durham Royal Arch" | Section saved under the group |
+| K4 | Paul | Appoint admin for the section: Ruth Hayes | Ruth invited with admin access to the section |
+| K5 | Paul | Opens Wealden Lodge's admin | Refused |
+
+## L. Website: publishing as plain files
+
+| ID | Who | Steps | Expected |
+|---|---|---|---|
+| L1 | Secretary | Website builder, Publish, Publish now | A version is built and becomes ready |
+| L2 | Secretary | Preview the version | The lodge's home page opens from the built files |
+| L3 | Secretary | Download the version | A zip file is returned |
+
+Not covered here: sending a version to FTP, SFTP, cPanel or GitHub (needs a real server), and real card or PayPal payments (need the providers' test accounts).
