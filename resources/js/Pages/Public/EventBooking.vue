@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { completeTitle } from '@/Support/pageTitle';
 import PaymentSummary from '@/Components/Events/PaymentSummary.vue';
 import SiteShell from '@/Components/Site/SiteShell.vue';
 import Alert from '@/Components/Ui/Alert.vue';
@@ -45,7 +46,7 @@ const cancelBooking = () => {
 </script>
 
 <template>
-  <Head :title="`Your booking - ${club.name}`" />
+  <Head :title="completeTitle(`Your booking - ${club.name}`)" />
 
   <SiteShell :club="club" :site="site" :navigation="navigation" :footer-navigation="footerNavigation" v-slot="{ theme }">
     <div class="mx-auto max-w-5xl px-4 sm:px-6 py-10 space-y-6">

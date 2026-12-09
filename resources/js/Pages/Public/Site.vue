@@ -1,5 +1,6 @@
 <script setup>
 import { Head, Link, usePage } from '@inertiajs/vue3';
+import { completeTitle } from '@/Support/pageTitle';
 import { computed } from 'vue';
 import BlockRenderer from '@/Components/Blocks/BlockRenderer.vue';
 import PublicHeader from '@/Components/Site/PublicHeader.vue';
@@ -41,9 +42,16 @@ const theme = computed(() => withSiteStyle(themeClasses(currentThemeKey.value, p
 // is not a full-bleed stripe, so its elements are drawn the way a boxed theme draws them.
 const headerBlocks = computed(() => (props.page.blocks || []).filter((b) => b.type === 'post_header'));
 const bodyBlocks = computed(() => (props.page.blocks || []).filter((b) => b.type !== 'post_header'));
+// A page that opens with a titled hero, slideshow or article header shows that title as its main heading (h1); any
+// other page gets a hidden one, so every page has exactly one.
+const leadBlock = computed(() => {
+    const first = (props.page.blocks || [])[0];
+    const title = first && (['hero', 'post_header'].includes(first.type) ? first.title : first.type === 'slideshow' ? first.heading : null);
+    return title ? first : null;
+});
 const columnTheme = computed(() => ({ ...theme.value, layout: 'boxed' }));
 
-const pageTitle = computed(() => `${props.page.meta_title || props.page.title} ${props.site.title_suffix || '- ' + props.club.name}`);
+const pageTitle = computed(() => completeTitle(`${props.page.meta_title || props.page.title} ${props.site.title_suffix || '- ' + props.club.name}`));
 
 const inertiaPage = usePage();
 
@@ -114,9 +122,10 @@ const getSiteUrl = (urlPath) => {
 
         <!-- Page blocks -->
         <main id="main-content">
-            <h1 class="sr-only">{{ page.meta_title || page.title }}</h1>
+            <h1 v-if="!leadBlock" class="sr-only">{{ page.meta_title || page.title }}</h1>
             <template v-if="articleSidebar">
                 <BlockRenderer
+                :lead-block-id="leadBlock?.id ?? null"
                     :blocks="headerBlocks"
                     :theme="theme"
                     :club="club"
@@ -131,6 +140,7 @@ const getSiteUrl = (urlPath) => {
                 <div class="mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 pb-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
                     <div class="-mx-6 min-w-0">
                         <BlockRenderer
+                :lead-block-id="leadBlock?.id ?? null"
                             :blocks="bodyBlocks"
                             :theme="columnTheme"
                             :club="club"
@@ -148,7 +158,8 @@ const getSiteUrl = (urlPath) => {
                     </div>
                 </div>
             </template>
-            <BlockRenderer v-else-if="!chapters && !officers"
+            <BlockRenderer
+                :lead-block-id="leadBlock?.id ?? null" v-else-if="!chapters && !officers"
                 :blocks="page.blocks"
                 :theme="theme"
                 :club="club"

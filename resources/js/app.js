@@ -10,6 +10,7 @@ import { startWebApp } from './Support/webPush';
 import { startOfflineReplies } from './Support/offlineReplies';
 import { startPageTimings } from './Support/pageTimings';
 import { startPageLevel } from './Support/pageLevel';
+import { appTitle } from './Support/pageTitle';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 const pages = import.meta.glob('./Pages/**/*.vue');
@@ -21,7 +22,7 @@ const TAB_PAGES = ['Members/Dashboard', 'Members/Calendar', 'Members/AllEvents',
 const warmTabPages = () => TAB_PAGES.forEach((name) => pages[`./Pages/${name}.vue`]?.());
 
 createInertiaApp({
-    title: (title) => title ? `${title} - ${appName}` : appName,
+    title: appTitle(appName),
     resolve: (name) => resolvePageComponent(`./Pages/${name}.vue`, pages),
     defaults: {
         // A prefetched page (the tab bar fetches its pages ahead) is fresh for 30 seconds and may be shown for up to five

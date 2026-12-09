@@ -119,6 +119,24 @@ class RichTextSanitizationTest extends TestCase
         $this->assertStringNotContainsString('onerror', $blocks[1]['content']);
     }
 
+    public function test_a_block_saved_without_an_id_is_read_with_a_stable_one_from_its_place(): void
+    {
+        $page = Page::create([
+            'club_id' => $this->club->id,
+            'title' => 'Contact',
+            'slug' => 'two-forms',
+            'blocks' => [
+                ['type' => 'contact_form'],
+                ['id' => 'kept', 'type' => 'text', 'content' => '<p>Hi</p>'],
+                ['type' => 'contact_form'],
+            ],
+        ]);
+
+        $this->assertSame(['b0', 'kept', 'b2'], array_column($page->fresh()->blocks, 'id'));
+        $this->assertSame(['b0', 'kept', 'b2'], array_column($page->fresh()->blocks, 'id'));
+        $this->assertFalse($page->fresh()->isDirty('blocks'));
+    }
+
     public function test_text_and_address_fields_holding_a_list_or_a_bad_address_are_emptied_not_stored(): void
     {
         $page = Page::create([

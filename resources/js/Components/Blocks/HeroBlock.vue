@@ -7,6 +7,8 @@ const props = defineProps({
     block: { type: Object, required: true },
     theme: { type: Object, required: true },
     interactive: { type: Boolean, default: true },
+    // The page's opening block: its title is the page's main heading.
+    lead: { type: Boolean, default: false },
     resolveUrl: { type: Function, default: (url) => url },
     radiusLg: { type: String, default: 'rounded-3xl' },
     radiusMd: { type: String, default: 'rounded-2xl' },
@@ -51,7 +53,7 @@ const tag = (link) => (props.interactive && link ? 'a' : 'span');
         <div :class="['relative z-10 space-y-6', leftAligned ? 'max-w-4xl' : 'mx-auto max-w-3xl']">
             <div v-if="eyebrow" :class="['inline-block border px-3 py-1 text-xs font-semibold uppercase tracking-wider', isEditorial ? '' : 'rounded-full', theme.heroPill]">{{ eyebrow }}</div>
             <div v-if="isEditorial && leftAligned" class="h-0.5 w-16 bg-current opacity-40"></div>
-            <h2 :class="['text-4xl font-black leading-tight sm:text-6xl', isEditorial ? 'tracking-tight' : '']">{{ block.title || 'Welcome' }}</h2>
+            <component :is="lead ? 'h1' : 'h2'" :class="['text-4xl font-black leading-tight sm:text-6xl', isEditorial ? 'tracking-tight' : '']">{{ block.title || 'Welcome' }}</component>
             <p v-if="block.subtitle" :class="['text-lg sm:text-xl', isEditorial ? 'opacity-80' : 'opacity-90', leftAligned ? 'max-w-2xl' : '']">{{ block.subtitle }}</p>
             <div v-if="block.cta_text || hasSecond" :class="['flex flex-wrap gap-3 pt-2', leftAligned ? 'justify-start' : 'justify-center']">
                 <component

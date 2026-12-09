@@ -39,7 +39,17 @@ const props = defineProps({
     interactive: { type: Boolean, default: true },
     // Wraps an internal link so the "preview this theme" banner can carry the theme along as you click around.
     resolveUrl: { type: Function, default: (url) => url },
+    // The block whose title is the page's main heading (h1): the page's opening hero or slideshow, chosen by the page.
+    leadBlockId: { type: [String, Number], default: null },
 });
+
+// The contact details block's cards. On the website a card with nothing to show is left out; the builder's preview
+// keeps it, marked, so the editor sees what to fill in.
+const contactCards = (block) => [
+    { icon: 'mail', heading: block.email_heading || 'Email', value: block.email || props.club.contact_email, kind: 'email' },
+    { icon: 'calendar', heading: block.times_heading || 'Meeting times', value: block.times || props.club.meeting_formula, kind: 'text' },
+    { icon: 'building', heading: block.location_heading || 'Location', value: block.location || props.club.address, kind: 'text' },
+].filter((card) => card.value || !props.interactive);
 
 // ---- theme layout: structural differences beyond colour, see siteThemes.js ---------------------------------------
 const isBanded = computed(() => props.theme.layout === 'banded');
@@ -263,7 +273,7 @@ const submitContactForm = (block) => {
         <div :class="[blockWidthClass(block), item.panelOverlayClass ? 'relative' : '']">
 
             <!-- 1. Hero banner -->
-            <HeroBlock v-if="block.type === 'hero'" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" :radius-md="radiusMd" />
+            <HeroBlock v-if="block.type === 'hero'" :lead="block.id === leadBlockId" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" :radius-md="radiusMd" />
 
             <!-- 2. Text -->
             <section v-else-if="block.type === 'text' || block.type === 'rich_text'" :class="['prose max-w-4xl mx-auto', TEXT_ALIGNS[block.text_align] || '', blockTheme.onDark ? 'prose-invert' : 'dark:prose-invert']">
@@ -378,7 +388,7 @@ const submitContactForm = (block) => {
 
             <!-- 6c. Newer blocks, each in its own component -->
             <CtaBannerBlock v-else-if="block.type === 'cta_banner'" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" :radius-md="radiusMd" />
-            <SlideshowBlock v-else-if="block.type === 'slideshow'" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" :radius-md="radiusMd" />
+            <SlideshowBlock v-else-if="block.type === 'slideshow'" :lead="block.id === leadBlockId" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" :radius-md="radiusMd" />
             <PostHeaderBlock v-else-if="block.type === 'post_header'" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-lg="radiusLg" />
             <PostAttachmentsBlock v-else-if="block.type === 'post_attachments'" :block="block" :theme="blockTheme" :radius-md="radiusMd" />
             <FeatureCardsBlock v-else-if="block.type === 'feature_cards'" :block="block" :theme="blockTheme" :interactive="interactive" :resolve-url="resolveUrl" :radius-md="radiusMd" />
@@ -522,17 +532,13 @@ const submitContactForm = (block) => {
                     <p v-if="block.description" :class="['text-sm sm:text-base leading-relaxed max-w-2xl mx-auto', blockTheme.bodyText]">{{ block.description }}</p>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
-                    <div v-for="card in [
-                        { icon: 'mail', heading: block.email_heading || 'Email', value: block.email || club.contact_email, kind: 'email' },
-                        { icon: 'calendar', heading: block.times_heading || 'Meeting times', value: block.times || club.meeting_formula, kind: 'text' },
-                        { icon: 'building', heading: block.location_heading || 'Location', value: block.location || club.address, kind: 'text' },
-                    ]" :key="card.heading" :class="['p-4 sm:p-8 text-center space-y-4 transition-all', radiusMd, blockTheme.cardBg]">
+                <div v-if="contactCards(block).length" :class="['grid grid-cols-1 gap-6 mx-auto', ['max-w-md', 'max-w-3xl md:grid-cols-2', 'max-w-5xl md:grid-cols-3'][contactCards(block).length - 1]]">
+                    <div v-for="card in contactCards(block)" :key="card.heading" :class="['p-4 sm:p-8 text-center space-y-4 transition-all', radiusMd, blockTheme.cardBg]">
                         <div class="w-14 h-14 rounded-full bg-[var(--cm-accent)]/10 border border-[var(--cm-accent)]/30 text-[var(--cm-accent-deep)] dark:text-[var(--cm-accent-bright)] flex items-center justify-center mx-auto text-xl"><UiIcon :name="card.icon" :size="20" /></div>
                         <h3 :class="['font-bold text-lg', blockTheme.headingText]">{{ card.heading }}</h3>
                         <ObfuscatedEmail v-if="card.kind === 'email' && card.value" :email="card.value" custom-class="text-[var(--cm-accent-deep)] dark:text-[var(--cm-accent-bright)] hover:underline font-semibold text-sm sm:text-base break-all cursor-pointer transition-colors" />
                         <p v-else-if="card.value" :class="['text-sm whitespace-pre-line leading-relaxed', blockTheme.bodyText]">{{ card.value }}</p>
-                        <span v-else class="text-neutral-500 dark:text-neutral-400 text-xs italic">Not configured</span>
+                        <span v-else class="text-neutral-500 dark:text-neutral-400 text-xs italic">Not set: hidden on the website</span>
                     </div>
                 </div>
             </section>

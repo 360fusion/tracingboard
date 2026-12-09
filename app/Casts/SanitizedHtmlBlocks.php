@@ -35,7 +35,21 @@ class SanitizedHtmlBlocks implements CastsAttributes
 
         $decoded = json_decode((string) $value, true);
 
-        return is_array($decoded) ? $decoded : null;
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        // Blocks saved before every block had an id (starter pages, old pages): each gets a stable one from its place, so
+        // two forms or news lists on a page never share state and their fields' ids are not "...-undefined".
+        if (array_is_list($decoded)) {
+            foreach ($decoded as $index => $block) {
+                if (is_array($block) && ! isset($block['id'])) {
+                    $decoded[$index]['id'] = 'b'.$index;
+                }
+            }
+        }
+
+        return $decoded;
     }
 
     public function set(Model $model, string $key, mixed $value, array $attributes): ?string

@@ -1,5 +1,6 @@
 <script setup>
 import { useForm, Head } from '@inertiajs/vue3'
+import { completeTitle } from '@/Support/pageTitle';
 import Alert from '@/Components/Ui/Alert.vue'
 import Button from '@/Components/Ui/Button.vue'
 import Input from '@/Components/Ui/Input.vue'
@@ -28,7 +29,7 @@ const submit = () => {
 </script>
 
 <template>
-  <Head :title="`Visitor sign-up — ${club.name}`" />
+  <Head :title="completeTitle(`Visitor sign-up - ${club.name}`)" />
 
   <!-- A standalone dark page: the dark class makes the kit's fields and alerts draw their dark look here. -->
   <div class="dark min-h-dvh bg-slate-900 text-slate-100 flex flex-col justify-center py-12 sm:px-6 lg:px-8 selection:bg-blue-500 selection:text-white">

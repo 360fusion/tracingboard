@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { completeTitle } from '@/Support/pageTitle';
 import PaymentChoice from '@/Components/Events/PaymentChoice.vue';
 import SiteShell from '@/Components/Site/SiteShell.vue';
 import Alert from '@/Components/Ui/Alert.vue';
@@ -87,7 +88,7 @@ const errorText = 'text-xs text-rose-600 dark:text-rose-400';
 </script>
 
 <template>
-  <Head :title="`${event.title} - ${club.name}`" />
+  <Head :title="completeTitle(`${event.title} - ${club.name}`)" />
 
   <SiteShell :club="club" :site="site" :navigation="navigation" :footer-navigation="footerNavigation" v-slot="{ theme }">
     <div class="mx-auto max-w-5xl px-4 sm:px-6 py-10 space-y-6">
