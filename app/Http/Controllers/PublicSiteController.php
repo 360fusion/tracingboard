@@ -212,7 +212,7 @@ class PublicSiteController extends Controller
             'title' => $post->title,
             'slug' => 'news/'.$post->slug,
             'meta_description' => $post->excerpt ?: null,
-            'share_image' => $post->cover_image_url ?: null,
+            'share_image' => $blocks[0]['cover_image_url'],
             'is_published' => true,
             'is_members_only' => false,
             'noindex' => $post->visibility->value !== 'public',

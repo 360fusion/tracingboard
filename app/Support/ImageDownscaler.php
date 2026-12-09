@@ -74,7 +74,7 @@ class ImageDownscaler
         clearstatcache(true, $path);
     }
 
-    private static function fitsInMemory(int $bytes): bool
+    public static function fitsInMemory(int $bytes): bool
     {
         $limit = ini_get('memory_limit');
 

@@ -5,15 +5,37 @@ import Input from '@/Components/Ui/Input.vue';
 import Textarea from '@/Components/Ui/Textarea.vue';
 import UiIcon from '@/Components/Ui/UiIcon.vue';
 import { checkbox, field, fieldLabel } from '@/Support/pageEditorFields';
+import { computed } from 'vue';
 
 // The page editor's collapsible search engine card: web address, SEO title and description, share image.
 const seoOpen = defineModel('seoOpen', { type: Boolean, default: false });
 
-defineProps({
+const props = defineProps({
     form: { type: Object, required: true },
     club: { type: Object, required: true },
+    settingsForm: { type: Object, default: null },
     searchPreview: { type: Object, required: true },
     openMediaLibrary: { type: Function, required: true },
+});
+
+// The picture a link preview will show when this page has none of its own, and where it comes from. Keep in step with
+// SiteSeo::shareImage(): the site's share image, the club logo, then the first picture on the page.
+const fallbackPicture = computed(() => {
+    const usable = (url) => typeof url === 'string' && /^(https?:\/\/|\/(?!\/))/i.test(url.trim()) ? url.trim() : null;
+    const site = usable(props.settingsForm?.share_image_url);
+    if (site) return { url: site, from: 'the site-wide share image' };
+    const logo = usable(props.club?.logo_url);
+    if (logo) return { url: logo, from: 'the club logo' };
+    for (const block of props.form.blocks || []) {
+        if (!block || block.hidden) continue;
+        const pictures = {
+            hero: [block.image_url], media_text: [block.image_url], cta_banner: [block.image_url, block.side_image_url],
+            slideshow: (block.slides || []).map((slide) => slide?.image_url), image: [block.url], images: (block.items || []).map((item) => item?.url),
+        }[block.type] || [];
+        const url = pictures.map(usable).find(Boolean);
+        if (url) return { url, from: 'the first picture on this page' };
+    }
+    return null;
 });
 </script>
 
@@ -74,10 +96,11 @@ defineProps({
                         </div>
                     </div>
                     <div class="flex items-start gap-3">
-                        <input id="page-share-image" v-model="form.share_image" type="text" :class="[field, 'font-mono text-xs']" placeholder="Site-wide share image is used" />
-                        <img v-if="form.share_image" :src="form.share_image" alt="" class="w-16 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0" />
+                        <input id="page-share-image" v-model="form.share_image" type="text" :class="[field, 'font-mono text-xs']" placeholder="Chosen for you if left blank" />
+                        <img v-if="form.share_image || fallbackPicture" :src="form.share_image || fallbackPicture.url" alt="" class="w-16 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0" />
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">The picture shown when this page is shared on Facebook, WhatsApp or Messages. About 1200 × 630 works best.</p>
+                    <p v-if="!form.share_image" class="text-xs text-slate-500 dark:text-slate-400 mt-1">{{ fallbackPicture ? `None chosen, so links show ${fallbackPicture.from}.` : 'None chosen and nothing to fall back on, so links show no picture.' }}</p>
                 </div>
                 <div>
                     <span :class="[fieldLabel, 'mb-1.5']">Search engines</span>
