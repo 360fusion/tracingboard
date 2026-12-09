@@ -12,6 +12,7 @@ use App\Models\Post;
 use App\Models\User;
 use App\Support\FooterCopyright;
 use App\Support\SiteAnnouncement;
+use App\Support\SiteIcon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -138,6 +139,14 @@ class SiteSearchAndToolsTest extends TestCase
 
         $this->get(route('public.site.post', ['clubSlug' => $this->club->slug, 'postSlug' => 'installation']))
             ->assertSee('<meta property="og:image" content="'.url('/storage/cover.jpg').'">', false);
+    }
+
+    public function test_the_drawn_icons_letter_skips_the_words_every_lodge_shares(): void
+    {
+        $this->assertSame('F', SiteIcon::initial('Lodge of Fraternity'));
+        $this->assertSame('W', SiteIcon::initial('The Wealden Lodge'));
+        $this->assertSame('A', SiteIcon::initial("St Aidan's Lodge No. 7310"));
+        $this->assertSame('L', SiteIcon::initial('The Lodge'));
     }
 
     public function test_the_tab_icon_falls_back_to_the_logo_then_a_drawn_initial(): void

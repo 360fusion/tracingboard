@@ -49,8 +49,7 @@ class SiteIcon
      */
     public static function generated(Club $club): array
     {
-        $name = trim((string) preg_replace('/^the\s+/i', '', trim($club->name)));
-        $initial = mb_strtoupper(mb_substr($name !== '' ? $name : 'L', 0, 1));
+        $initial = self::initial((string) $club->name);
         $colour = SiteThemes::primaryColour($club);
 
         $folder = 'site-icons/'.$club->id;
@@ -67,6 +66,18 @@ class SiteIcon
         }
 
         return $paths;
+    }
+
+    /**
+     * The letter that tells this lodge apart: "Lodge of Fraternity" and "The Wealden Lodge" give F and W, not L and T.
+     */
+    public static function initial(string $name): string
+    {
+        $common = ['the', 'lodge', 'chapter', 'of', 'no', 'and', 'st', 'saint'];
+        $words = array_values(array_filter(preg_split('/[^\pL]+/u', $name) ?: [], fn (string $word) => $word !== '' && ! in_array(mb_strtolower($word), $common, true)));
+        $word = $words[0] ?? '';
+
+        return $word !== '' ? mb_strtoupper(mb_substr($word, 0, 1)) : 'L';
     }
 
     private static function ownUrl(Club $club): ?string

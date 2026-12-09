@@ -13,6 +13,7 @@ use App\Models\Lodge;
 use App\Models\MasonicHall;
 use App\Models\User;
 use Database\Seeders\ClubTypeSeeder;
+use Database\Seeders\ProvinceSeeder;
 
 abort_unless(DB::connection()->getDatabaseName() === 'club_manager_demo', 500, 'Demo database only');
 
@@ -80,4 +81,4 @@ Club::where('slug', '!=', 'lodge-of-fraternity')->each(fn (Club $other) => $othe
 echo "demo data ready\n";
 
 // Provinces (for the province group in section J/K of the full run); the main seeder leaves them out.
-(new Database\Seeders\ProvinceSeeder)->run();
+(new ProvinceSeeder)->run();
