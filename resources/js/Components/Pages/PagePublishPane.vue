@@ -203,7 +203,7 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
 
             <div class="text-sm text-slate-600 dark:text-slate-300">
                 <form v-if="addressShown" class="flex flex-wrap items-end gap-3" @submit.prevent="saveAddress">
-                    <Input v-model="addressForm.site_url" type="url" label="Your website's address" placeholder="https://www.yourlodge.org.uk" :error="addressForm.errors.site_url" class="flex-1 min-w-[16rem]" />
+                    <Input v-model="addressForm.site_url" type="url" label="Your website's address" placeholder="https://www.yourlodge.org.uk" hint="If the site lives in a folder, include it, for example https://www.example.org/lodge" :error="addressForm.errors.site_url" class="flex-1 min-w-[16rem]" />
                     <Button type="submit" :loading="addressForm.processing">Save</Button>
                     <Button variant="ghost" @click="addressShown = false">Cancel</Button>
                 </form>

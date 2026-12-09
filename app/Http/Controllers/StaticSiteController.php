@@ -93,6 +93,12 @@ class StaticSiteController extends Controller
         $body = (string) file_get_contents($file);
         $escaped = str_replace('/', '\\/', $prefix);
 
+        // A version built for a folder (https://example.org/lodge) is put back to root addresses first.
+        $folder = StaticSiteBuilder::basePath($release->club);
+        if ($folder !== '') {
+            $body = str_replace(['="'.$folder.'/', '"'.str_replace('/', '\\/', $folder).'\\/', ',"base":"'.str_replace('/', '\\/', $folder).'"', $folder.'/build/'], ['="/', '"\\/', '', '/build/'], $body);
+        }
+
         if ($extension === 'html') {
             $body = (string) preg_replace('~((?:href|src|action|content)=")/(?!/)~', '$1'.$prefix.'/', $body);
             // In the page's data: every root address except /site/... links, which the page turns into addresses itself.
@@ -138,12 +144,19 @@ class StaticSiteController extends Controller
         return back()->with('success', $serve ? 'Your domain now shows the published version.' : 'Your domain now shows the website as you edit it.');
     }
 
-    /** Where the files will live when the lodge hosts them itself: only the scheme and host are kept. */
+    /**
+     * Where the files will live when the lodge hosts them itself: the scheme, host and the folder, if the site lives in
+     * one (https://example.org/lodge); a query or fragment is dropped.
+     */
     public function address(Request $request, string $clubSlug): RedirectResponse
     {
         $club = $this->findClub($clubSlug);
-        $url = $request->validate(['site_url' => ['nullable', 'url:https', 'max:255']])['site_url'] ?? null;
-        $address = $url ? 'https://'.strtolower((string) parse_url($url, PHP_URL_HOST)) : null;
+        $url = $request->validate(['site_url' => ['nullable', 'url:https', 'max:255', function (string $attribute, mixed $value, \Closure $fail) {
+            if (preg_match('#^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$#', (string) parse_url((string) $value, PHP_URL_PATH)) !== 1) {
+                $fail('A folder in the address can only use letters, numbers, dashes, dots and underscores.');
+            }
+        }]])['site_url'] ?? null;
+        $address = $url ? 'https://'.strtolower((string) parse_url($url, PHP_URL_HOST)).rtrim((string) parse_url($url, PHP_URL_PATH), '/') : null;
 
         $club->update(['settings' => array_merge($club->settings ?? [], ['static_site_url' => $address])]);
 

@@ -65,11 +65,13 @@ class HandleInertiaRequests extends Middleware
 
     /**
      * On a lodge's own domain the page is answered by its /site/{club} route; the browser keeps the address it asked for.
+     * A static website that lives in a folder keeps the folder in front of it.
      */
     public function urlResolver()
     {
-        return fn (Request $request) => $request->attributes->get('club_domain_uri')
-            ?? Str::start(Str::after($request->fullUrl(), $request->getSchemeAndHttpHost()), '/');
+        return fn (Request $request) => $request->attributes->has('club_domain_uri')
+            ? ($request->attributes->get('static_site')['base'] ?? '').$request->attributes->get('club_domain_uri')
+            : Str::start(Str::after($request->fullUrl(), $request->getSchemeAndHttpHost()), '/');
     }
 
     /**
