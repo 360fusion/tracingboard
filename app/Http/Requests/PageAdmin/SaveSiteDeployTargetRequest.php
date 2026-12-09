@@ -24,6 +24,7 @@ class SaveSiteDeployTargetRequest extends ClubRequest
             'type' => ['required', Rule::in(SiteDeployTarget::TYPES)],
             'name' => 'required|string|max:120',
             'auto_send' => 'boolean',
+            'public_url' => 'nullable|url:https|max:255',
 
             'host' => ['exclude_unless:type,ftps,sftp,cpanel', 'required', 'string', 'max:255', 'regex:/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i'],
             'port' => 'exclude_unless:type,ftps,sftp,cpanel|nullable|integer|between:1,65535',

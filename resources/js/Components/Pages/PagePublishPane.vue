@@ -34,6 +34,7 @@ const buildNow = () => post(`${base.value}/build`);
 const makeLive = (release) => post(`${base.value}/releases/${release.id}/activate`);
 const setServing = (serve) => post(`${base.value}/serve`, { serve });
 const pushTo = (target) => post(`${base.value}/targets/${target.id}/deploy`);
+const githubPages = (target) => post(`${base.value}/targets/${target.id}/github-pages`);
 const removeTarget = (target) => {
     if (!window.confirm(`Remove ${target.name}? Nothing on that server or repository is deleted.`)) return;
     router.delete(`${base.value}/targets/${target.id}`, { preserveScroll: true });
@@ -55,7 +56,8 @@ const queueText = (release) => {
 
 // While a version is waiting its turn, building or being sent, the screen checks every few seconds so each step shows
 // up by itself. A version waiting for editing to finish isn't checked on until it is due.
-const working = computed(() => inProgress.value.some(due) || sending.value.length > 0);
+const checking = computed(() => (data.value.deploys || []).some((deploy) => deploy.check_status === 'checking'));
+const working = computed(() => inProgress.value.some(due) || sending.value.length > 0 || checking.value);
 const { start: startPolling, stop: stopPolling } = usePoll(4000, { only: ['publishing'] }, { autoStart: false });
 watch(working, (now) => (now ? startPolling() : stopPolling()), { immediate: true });
 
@@ -63,6 +65,13 @@ const size = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB`
 const time = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const statusVariant = { ready: 'success', done: 'success', building: 'info', queued: 'info', running: 'info', failed: 'danger' };
+// After a push, whether the destination's public address shows the version sent.
+const CHECK = {
+    checking: { variant: 'info', label: 'Checking it shows' },
+    live: { variant: 'success', label: 'Showing' },
+    not_showing: { variant: 'danger', label: 'Sent but not showing' },
+};
+const PAGES_STATUS = { built: 'published', building: 'building', errored: 'failed to build', queued: 'waiting to build' };
 
 // ---- destinations --------------------------------------------------------------------------------------------------
 const TYPE_OPTIONS = [
@@ -72,7 +81,7 @@ const TYPE_OPTIONS = [
     { value: 'github', label: 'GitHub repository' },
 ];
 const DEFAULT_PORTS = { cpanel: 2083, ftps: 21, sftp: 22 };
-const blankTarget = () => ({ id: null, type: 'cpanel', name: '', host: '', port: 2083, username: '', password: '', path: 'public_html', insecure: false, repository: '', branch: 'main', cpanel_path: '', token: '', auto_send: false });
+const blankTarget = () => ({ id: null, type: 'cpanel', name: '', host: '', port: 2083, username: '', password: '', path: 'public_html', insecure: false, repository: '', branch: 'main', cpanel_path: '', token: '', auto_send: false, public_url: '' });
 const targetForm = useForm(blankTarget());
 // A new destination's port follows its kind until someone types their own.
 watch(() => targetForm.type, (type, previous) => {
@@ -245,6 +254,7 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
                     </div>
                     <Alert variant="info">On GitHub, create a fine-grained personal access token for just this repository with "Contents: read and write". Each push is one commit. cPanel's Git Version Control can then pull the repository into your site, or GitHub Pages can serve it.</Alert>
                 </template>
+                <Input v-model="targetForm.public_url" type="url" label="Public address (optional)" :placeholder="data.site_url || 'https://www.yourlodge.org.uk'" hint="Where visitors see the files sent here. After each send we check this address shows the new version. Leave empty to use your website's address." :error="targetForm.errors.public_url" />
                 <label class="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer select-none">
                     <input v-model="targetForm.auto_send" type="checkbox" class="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-700 accent-blue-600" />
                     <span>Send each new version here automatically <span class="text-slate-500 dark:text-slate-400">(a new version is built 30 minutes after your last change to the website, every night, and whenever someone presses Publish now)</span></span>
@@ -264,8 +274,22 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
                             <template v-else-if="target.type === 'cpanel'">cPanel: {{ target.username }}@{{ target.host }}:{{ target.port }}/{{ target.path }}</template>
                             <template v-else>{{ target.type === 'sftp' ? 'sftp' : (target.insecure ? 'ftp' : 'ftps') }}://{{ target.username }}@{{ target.host }}:{{ target.port }}/{{ target.path }}</template>
                         </p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <template v-if="target.check_address">Seen at <a :href="target.check_address" target="_blank" rel="noopener" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ target.check_address }}</a>.</template>
+                            <template v-else>No public address, so sends are not checked.</template>
+                        </p>
+                        <p v-if="target.last_check" class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <Badge :variant="CHECK[target.last_check.status].variant">{{ CHECK[target.last_check.status].label }}</Badge>
+                            <span>Version {{ target.last_check.release_id }}<template v-if="target.last_check.checked_at">, checked {{ when(target.last_check.checked_at) }}</template>.</span>
+                            <span v-if="target.last_check.message" class="text-rose-600 dark:text-rose-400">{{ target.last_check.message }}</span>
+                        </p>
+                        <p v-if="target.type === 'github'" class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <template v-if="target.pages">GitHub Pages: {{ PAGES_STATUS[target.pages_status] || 'on' }}<template v-if="target.pages_url"> at <a :href="target.pages_url" target="_blank" rel="noopener" class="font-medium text-blue-600 dark:text-blue-400 hover:underline">{{ target.pages_url }}</a></template>.</template>
+                            <template v-else>GitHub Pages is off. Turning it on needs the token to have "Pages: read and write" as well.</template>
+                        </p>
                     </div>
                     <div class="flex flex-wrap gap-2">
+                        <Button v-if="target.type === 'github'" size="sm" variant="secondary" :disabled="busy" @click="githubPages(target)">{{ target.pages ? 'Check GitHub Pages' : 'Turn on GitHub Pages' }}</Button>
                         <Button size="sm" :disabled="busy || !current" @click="pushTo(target)">Send the live version</Button>
                         <Button size="sm" variant="secondary" @click="startTarget(target)">Edit</Button>
                         <Button size="sm" variant="danger" :aria-label="`Remove ${target.name}`" @click="removeTarget(target)">Remove</Button>
@@ -282,6 +306,8 @@ const saveTarget = () => targetForm.post(`${base.value}/targets`, { preserveScro
                         <span>{{ when(deploy.created_at) }}: version {{ deploy.release_id }} to {{ deploy.target || 'a removed destination' }}<template v-if="deploy.user"> by {{ deploy.user }}</template>.</span>
                         <span v-if="deploy.status === 'done'" class="text-slate-500 dark:text-slate-400">{{ deploy.files_sent }} sent, {{ deploy.files_deleted }} removed.</span>
                         <span v-if="deploy.message" :class="deploy.status === 'failed' ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'">{{ deploy.message }}</span>
+                        <Badge v-if="deploy.check_status" :variant="CHECK[deploy.check_status].variant">{{ CHECK[deploy.check_status].label }}</Badge>
+                        <span v-if="deploy.check_message" class="text-rose-600 dark:text-rose-400">{{ deploy.check_message }}</span>
                     </li>
                 </ul>
             </div>

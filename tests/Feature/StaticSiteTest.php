@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\Visibility;
 use App\Jobs\BuildStaticSite;
+use App\Jobs\CheckStaticSiteLive;
 use App\Jobs\DeployStaticSite;
 use App\Mail\LodgeClaimMail;
 use App\Models\Club;
@@ -302,8 +303,10 @@ class StaticSiteTest extends TestCase
         $this->assertSame('connect ftp.fraternity.example:21 tls', $ftp->log[0]);
         $puts = array_values(array_filter($ftp->log, fn ($line) => str_starts_with($line, 'put ')));
         $firstHtml = array_search(true, array_map(fn ($line) => str_ends_with($line, '.html'), $puts), true);
-        $this->assertSame([], array_filter(array_slice($puts, $firstHtml, -1), fn ($line) => ! str_ends_with($line, '.html')), 'Pages go after every other file');
+        $this->assertSame([], array_filter(array_slice($puts, $firstHtml, -2), fn ($line) => ! str_ends_with($line, '.html')), 'Pages go after every other file');
+        $this->assertSame('put /public_html/'.SiteDeployer::VERSION_FILE, $puts[count($puts) - 2], 'The version file goes after the pages');
         $this->assertSame('put /public_html/'.StaticSiteBuilder::MANIFEST, end($puts));
+        $this->assertStringStartsWith($first->site_release_id."\n", $ftp->files['/public_html/'.SiteDeployer::VERSION_FILE]);
 
         // The next push: one page changed, one page gone.
         Page::where('slug', 'history')->update(['is_published' => false]);
@@ -435,6 +438,140 @@ class StaticSiteTest extends TestCase
         Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/git/trees') && $request['base_tree'] === 'tree1');
         Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/git/refs/heads/main') && $request->method() === 'PATCH' && $request['sha'] === 'commit2abcdef'
             && $request->hasHeader('Authorization', 'Bearer ghp_test'));
+    }
+
+    /** A pushed version, as DeployStaticSite leaves it, with its check started; the public address is written as numbers so no DNS is needed. */
+    private function pushedDeploy(string $publicUrl): SiteDeploy
+    {
+        Queue::fake([CheckStaticSiteLive::class]);
+        $release = $this->build();
+        $target = SiteDeployTarget::create(['club_id' => $this->club->id, 'type' => 'ftps', 'name' => 'Host', 'config' => ['host' => 'ftp.fraternity.example', 'username' => 'web', 'password' => 'secret', 'public_url' => $publicUrl]]);
+        $deploy = SiteDeploy::create(['club_id' => $this->club->id, 'site_deploy_target_id' => $target->id, 'site_release_id' => $release->id, 'status' => 'done']);
+        CheckStaticSiteLive::start($deploy);
+
+        return $deploy;
+    }
+
+    private function runCheck(SiteDeploy $deploy, int $attempt = 1): SiteDeploy
+    {
+        (new CheckStaticSiteLive($deploy, $attempt))->handle(app(SiteDeployer::class));
+
+        return $deploy->fresh();
+    }
+
+    public function test_a_push_is_checked_live_when_its_public_address_shows_the_version_sent(): void
+    {
+        Mail::fake();
+        $deploy = $this->pushedDeploy('https://8.8.8.8');
+        Http::fake(['8.8.8.8/*' => Http::response(SiteDeployer::versionFile($deploy->release))]);
+
+        $checked = $this->runCheck($deploy);
+
+        $this->assertSame('live', $checked->check_status);
+        $this->assertNotNull($checked->checked_at);
+        Http::assertSent(fn (HttpRequest $request) => str_starts_with($request->url(), 'https://8.8.8.8/.well-known/tracingboard-version.txt?t='));
+        Mail::assertNothingQueued();
+
+        $this->actingAs($this->admin)->get(route('admin.pages.publish', ['clubSlug' => $this->club->slug]))
+            ->assertInertia(fn (Assert $page) => $page->where('publishing.targets.0.check_address', 'https://8.8.8.8')
+                ->where('publishing.targets.0.last_check.status', 'live')->where('publishing.deploys.0.check_status', 'live'));
+    }
+
+    public function test_a_push_the_address_does_not_show_is_tried_again_then_marked_and_the_editors_emailed(): void
+    {
+        Mail::fake();
+        $deploy = $this->pushedDeploy('https://8.8.8.8');
+        Http::fake(['8.8.8.8/*' => Http::response("3\n2026-12-01T10:00:00+00:00\n")]);
+
+        // Not yet: hosts take a moment, so it asks again later.
+        $this->assertSame('checking', $this->runCheck($deploy)->check_status);
+        Queue::assertPushed(CheckStaticSiteLive::class, fn ($job) => $job->attempt === 2 && $job->queue === 'sites');
+        Mail::assertNothingQueued();
+
+        $checked = $this->runCheck($deploy, CheckStaticSiteLive::ATTEMPTS);
+        $this->assertSame('not_showing', $checked->check_status);
+        $this->assertSame('https://8.8.8.8 still shows version 3.', $checked->check_message);
+        Mail::assertQueued(LodgeClaimMail::class, fn ($mail) => $mail->hasTo($this->admin->email) && str_contains($mail->body, 'still shows version 3'));
+    }
+
+    public function test_a_public_address_that_does_not_answer_is_marked_not_showing(): void
+    {
+        Mail::fake();
+        $deploy = $this->pushedDeploy('https://8.8.8.8');
+        Http::fake(['8.8.8.8/*' => Http::failedConnection()]);
+
+        $checked = $this->runCheck($deploy, CheckStaticSiteLive::ATTEMPTS);
+
+        $this->assertSame('not_showing', $checked->check_status);
+        $this->assertSame('https://8.8.8.8 did not answer.', $checked->check_message);
+        Mail::assertQueued(LodgeClaimMail::class);
+    }
+
+    public function test_a_private_public_address_is_never_fetched(): void
+    {
+        Mail::fake();
+        Http::fake();
+        $deploy = $this->pushedDeploy('https://127.0.0.1');
+
+        // No retry will make it public, so the first check is the last.
+        $checked = $this->runCheck($deploy);
+
+        $this->assertSame('not_showing', $checked->check_status);
+        $this->assertSame('127.0.0.1 is not a public internet address.', $checked->check_message);
+        Http::assertNothingSent();
+        Queue::assertPushed(CheckStaticSiteLive::class, 1);
+    }
+
+    public function test_github_pages_is_turned_on_with_the_lodges_domain_and_each_push_names_it(): void
+    {
+        $pages = null;
+        Http::fake(function (HttpRequest $request) use (&$pages) {
+            $path = parse_url($request->url(), PHP_URL_PATH);
+
+            return match (true) {
+                str_ends_with($path, '/pages') && $request->method() === 'GET' => $pages ? Http::response($pages) : Http::response([], 404),
+                str_ends_with($path, '/pages') && $request->method() === 'POST' => Http::response($pages = ['status' => null, 'html_url' => 'https://fraternity.github.io/website/'], 201),
+                str_ends_with($path, '/pages') && $request->method() === 'PUT' => tap(Http::response(null, 204), function () use (&$pages) {
+                    $pages = ['status' => 'building', 'html_url' => 'https://www.fraternity.example/'];
+                }),
+                str_ends_with($path, '/git/ref/heads/site') => Http::response(['object' => ['sha' => 'head1']]),
+                str_ends_with($path, '/git/commits/head1') => Http::response(['tree' => ['sha' => 'tree1']]),
+                str_contains($path, '/contents/') => Http::response([], 404),
+                str_ends_with($path, '/git/blobs') => Http::response(['sha' => 'blob']),
+                str_ends_with($path, '/git/trees') => Http::response(['sha' => 'tree2']),
+                str_ends_with($path, '/git/commits') => Http::response(['sha' => 'commit2abcdef']),
+                str_ends_with($path, '/git/refs/heads/site') => Http::response(['ref' => 'refs/heads/site']),
+                default => Http::response([], 500),
+            };
+        });
+        $target = SiteDeployTarget::create(['club_id' => $this->club->id, 'type' => 'github', 'name' => 'Repo', 'config' => ['repository' => 'fraternity/website', 'branch' => 'site', 'token' => 'ghp_test', 'public_url' => 'https://www.fraternity.example']]);
+
+        $this->actingAs($this->admin)->post(route('admin.pages.publish.targets.github_pages', ['clubSlug' => $this->club->slug, 'targetId' => $target->id]))
+            ->assertSessionHas('success');
+
+        Http::assertSent(fn (HttpRequest $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/repos/fraternity/website/pages') && $request['source'] === ['branch' => 'site', 'path' => '/']);
+        Http::assertSent(fn (HttpRequest $request) => $request->method() === 'PUT' && $request['cname'] === 'www.fraternity.example');
+        $this->assertSame(['pages' => true, 'pages_status' => 'building', 'pages_url' => 'https://www.fraternity.example/'], collect($target->fresh()->config)->only(['pages', 'pages_status', 'pages_url'])->all());
+
+        // Saving the destination again keeps Pages on.
+        $this->post(route('admin.pages.publish.targets.save', ['clubSlug' => $this->club->slug]), ['id' => $target->id, 'type' => 'github', 'name' => 'Repo', 'repository' => 'fraternity/website', 'branch' => 'site', 'public_url' => 'https://www.fraternity.example/'])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($target->fresh()->config['pages']);
+        $this->get(route('admin.pages.publish', ['clubSlug' => $this->club->slug]))
+            ->assertInertia(fn (Assert $page) => $page->where('publishing.targets.0.pages_status', 'building')->where('publishing.targets.0.public_url', 'https://www.fraternity.example'));
+
+        // A push commits the CNAME and the version file, then starts the check.
+        Queue::fake([CheckStaticSiteLive::class]);
+        $release = $this->build();
+        $deploy = SiteDeploy::create(['club_id' => $this->club->id, 'site_deploy_target_id' => $target->id, 'site_release_id' => $release->id, 'status' => 'queued']);
+        (new DeployStaticSite($deploy))->handle(app(SiteDeployer::class));
+
+        $this->assertSame('done', $deploy->fresh()->status, (string) $deploy->fresh()->message);
+        Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/git/trees')
+            && collect($request['tree'])->pluck('path')->intersect(['CNAME', SiteDeployer::VERSION_FILE])->count() === 2);
+        Http::assertSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/git/blobs') && base64_decode($request['content']) === "www.fraternity.example\n");
+        Queue::assertPushed(CheckStaticSiteLive::class, fn ($job) => $job->deploy->is($deploy));
+        $this->assertSame('checking', $deploy->fresh()->check_status);
     }
 
     public function test_the_publish_screen_never_sends_back_a_password_or_token_and_a_blank_one_keeps_the_saved_one(): void

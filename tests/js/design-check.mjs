@@ -20,7 +20,7 @@ Relief Worshipful Freemasonry England Scotland Ireland Wales English Scottish Ir
 WhatsApp Facebook Instagram LinkedIn Outlook Microsoft Word Excel PowerPoint Zoom Festival Monday Tuesday Wednesday Thursday Friday Saturday Sunday
 January February March April May June July August September October November December`.split(/\s+/));
 // Words that keep their capital only right after the word that makes them a name ("Grand Lodge", "Apple Pay").
-const AFTER = { Lodge: ['Grand'], Lodges: ['Grand'], Arch: ['Royal'], Aid: ['Gift'], Chest: ['Relief'], Master: ['Worshipful'], Pay: ['Apple', 'Google'], Connect: ['Stripe'], Board: ['Tracing'] };
+const AFTER = { Lodge: ['Grand'], Lodges: ['Grand'], Arch: ['Royal'], Aid: ['Gift'], Chest: ['Relief'], Master: ['Worshipful'], Pay: ['Apple', 'Google'], Connect: ['Stripe'], Board: ['Tracing'], Pages: ['GitHub'] };
 
 const BUTTON_OPEN = /<(button|Button|x-button|Link|a|label)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
 const LABELLED = /<(button|Button|x-button|Link|a)\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/\1>/g;
