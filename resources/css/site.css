@@ -1,0 +1,18 @@
+/* A lodge's public website (Public/* pages and its static versions) loads this instead of app.css: the same tokens and
+   base styles, with Tailwind classes taken only from the files the public pages are built from. When a public page
+   starts importing a new file, add it here: `npm run check:site-css` lists any that are missing. */
+@import 'tailwindcss' source(none);
+@import './shared.css';
+
+@source '../views/app.blade.php';
+@source '../js/app.js';
+@source '../js/Pages/Public';
+@source '../js/Components/Site';
+@source '../js/Components/Blocks/*.vue';
+@source '../js/Components/Events/{PaymentChoice,PaymentSummary}.vue';
+@source '../js/Components/Ui/{Alert,Badge,Button,Icon,Input,SanitizedHtml,SignaturePad,Textarea,UiIcon}.vue';
+@source '../js/Components/ObfuscatedEmail.vue';
+@source '../js/Composables/{useEventQuote,usePlatformCheck}.js';
+@source '../js/Directives/focusTrap.js';
+@source '../js/Support/{blockSection,icons,nativeApp,offlinePages,offlineReplies,pageLevel,pageTimings,pageTitle,siteThemes,uiIcons,webPush}.js';
+@source '../js/Utils/{currency,fileSize,osmMap,postJson,youtube}.js';

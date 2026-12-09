@@ -12,6 +12,8 @@ $hidden = ['!superadmin.*', '!webhooks.*', '!auth.*', '!api.*', '!passkey.*', '!
 return [
     'groups' => [
         'guest' => ['!admin.*', ...$hidden],
+        // A visitor on a lodge's website (HandleInertiaRequests::isClubWebsite): only what its pages call.
+        'site' => ['public.*'],
         // A member with no staff role and no office: no club admin routes (most of the table, slow on a weak signal),
         // apart from the security page, which is named admin.* but lives in the member area. Exclusions always win in
         // Ziggy, so admin routes are left out by section; a new section is simply sent until it is listed here.

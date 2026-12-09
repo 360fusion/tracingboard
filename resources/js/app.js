@@ -1,8 +1,6 @@
-import '../css/app.css';
 import { createApp, h } from 'vue';
 import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
-import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 import { currencySymbol, formatMoney } from './Utils/currency';
 import focusTrap from './Directives/focusTrap';
 import { startNativeApp } from './Support/nativeApp';
@@ -63,6 +61,10 @@ createInertiaApp({
 
         app.directive('focus-trap', focusTrap);
 
+        // The page's route table script (App\Support\ZiggyScript) defines the global route(); templates use that one too,
+        // rather than a second copy of Ziggy bundled here.
+        app.config.globalProperties.route = (...args) => route(...args);
+
         startNativeApp(props.initialPage);
         startWebApp(props.initialPage);
         startOfflineReplies(props.initialPage);
@@ -71,7 +73,6 @@ createInertiaApp({
 
         return app
             .use(plugin)
-            .use(ZiggyVue)
             .mount(el);
     },
     // Page loads show a level instead of a progress bar (Support/pageLevel.js).

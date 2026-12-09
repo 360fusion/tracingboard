@@ -17,9 +17,10 @@ class ZiggyRoutesController extends Controller
     public function __invoke(Request $request, string $group, string $hash): Response
     {
         $own = HandleInertiaRequests::routeGroup($request->user()) ?? 'all';
-        abort_unless($group === $own, 404);
+        // A visitor's website pages use the smaller `site` table, which holds only public routes.
+        abort_unless($group === $own || ($group === 'site' && $own === 'guest'), 404);
 
-        return response(ZiggyScript::body($own === 'all' ? null : $own), 200, [
+        return response(ZiggyScript::body($group === 'all' ? null : $group), 200, [
             'Content-Type' => 'application/javascript; charset=utf-8',
             'Cache-Control' => $hash === ZiggyScript::hash() ? 'private, max-age=31536000, immutable' : 'no-cache',
         ]);

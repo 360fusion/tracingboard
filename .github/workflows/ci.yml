@@ -57,6 +57,9 @@ jobs:
       - name: No new off-system colours, button corners, emoji or Title Case labels
         run: npm run check:design
 
+      - name: The website's stylesheet reads every file its pages use
+        run: npm run check:site-css
+
       - name: Prepare environment
         run: |
           cp .env.example .env

@@ -37,17 +37,27 @@ class HandleInertiaRequests extends Middleware
      */
     public function version(Request $request): ?string
     {
-        // The route table in the page depends on who is looking, so signing in or out forces a full page load.
-        return parent::version($request).'|'.(self::routeGroup($request->user()) ?? 'all');
+        // The route table and the stylesheet in the page depend on who is looking and where, so signing in or out, or
+        // moving between a lodge's website and the app, forces a full page load.
+        return parent::version($request).'|'.(self::routeGroup($request->user(), $request) ?? 'all').'|'.(self::isClubWebsite($request) ? 'site' : 'app');
+    }
+
+    /**
+     * A page of a lodge's public website (its pages, news and events, also on its own domain and in static versions).
+     * These load the website's own stylesheet (resources/css/site.css), and a visitor gets the small `site` route table.
+     */
+    public static function isClubWebsite(Request $request): bool
+    {
+        return $request->routeIs('public.site', 'public.site.*', 'public.event', 'public.event.*');
     }
 
     /**
      * Which of the Ziggy route groups in config/ziggy.php this person's pages carry; null means every route.
      */
-    public static function routeGroup(?Authenticatable $user): ?string
+    public static function routeGroup(?Authenticatable $user, ?Request $request = null): ?string
     {
         return match (true) {
-            $user === null => 'guest',
+            $user === null => $request && self::isClubWebsite($request) ? 'site' : 'guest',
             (bool) ($user->is_super_admin ?? false) => null,
             default => once(fn () => self::isStaffAnywhere($user) ? 'staff' : 'member'),
         };

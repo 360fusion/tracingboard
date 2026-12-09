@@ -129,14 +129,15 @@ class StaticSiteTest extends TestCase
             $this->assertStringNotContainsString('publisher@fraternity.example', $html);
             $this->assertStringNotContainsString('"admin.', $html);
             $this->assertStringNotContainsString('const Ziggy', $html);
-            $this->assertMatchesRegularExpression('~<script src="/build/routes-guest-[a-f0-9]{16}\.js"></script>~', $html);
+            $this->assertMatchesRegularExpression('~<script src="/build/routes-site-[a-f0-9]{16}\.js"></script>~', $html);
         }
 
-        preg_match('~/build/(routes-guest-[a-f0-9]{16}\.js)~', $this->file($release, 'index.html'), $m);
+        preg_match('~/build/(routes-site-[a-f0-9]{16}\.js)~', $this->file($release, 'index.html'), $m);
         $routes = $this->file($release, 'build/'.$m[1]);
         $this->assertStringContainsString('const Ziggy', $routes);
         $this->assertStringNotContainsString('"admin.', $routes);
         $this->assertStringNotContainsString('"superadmin.', $routes);
+        $this->assertStringNotContainsString('"lodges.index"', $routes, 'only the website\'s own routes');
         $this->assertArrayHasKey('build/'.$m[1], StaticSiteBuilder::manifest($release));
         // The publisher is still signed in afterwards.
         $this->assertSame($this->admin->id, auth()->id());
