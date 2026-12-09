@@ -37,6 +37,25 @@ const navHref = (item) => props.resolveUrl(item.is_homepage ? `/site/${props.clu
 
 // Below md the menu folds behind a button, so a site with many pages does not fill a phone's first screen with links.
 const menuOpen = ref(false);
+const menuButton = ref(null);
+const menu = ref(null);
+
+// While the phone menu is open, Tab cycles between the Menu button and the menu's links, and Escape closes it back
+// onto the button.
+const onMenuKeydown = (event) => {
+    if (!menuOpen.value) return;
+    if (event.key === 'Escape') {
+        menuOpen.value = false;
+        menuButton.value?.focus();
+        return;
+    }
+    if (event.key !== 'Tab') return;
+    const items = [menuButton.value, ...menu.value.querySelectorAll('a[href], button')];
+    const at = items.indexOf(document.activeElement);
+    if (at === -1) return;
+    event.preventDefault();
+    items[(at + (event.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+};
 const hasMenu = computed(() => props.mode !== 'logo_only' && (props.navigation.length > 0 || ctaEnabled.value));
 
 const isActiveNavItem = (item) => props.currentPage?.slug === item.slug || (props.currentPage?.is_homepage && item.is_homepage);
@@ -50,7 +69,7 @@ const isActiveNavItem = (item) => props.currentPage?.slug === item.slug || (prop
             <SiteAccountMenu v-if="!$page.props.staticSite" :club="club" :theme="theme" :interactive="interactive" />
         </div>
 
-        <div :class="['max-w-7xl mx-auto px-4 sm:px-6 flex', isCentered ? 'flex-col items-center py-5 gap-4' : 'min-h-20 py-3 items-center justify-between flex-wrap gap-y-2']">
+        <div :class="['max-w-7xl mx-auto px-4 sm:px-6 flex', isCentered ? 'flex-col items-center py-5 gap-4' : 'min-h-20 py-3 items-center justify-between flex-wrap gap-y-2']" @keydown="onMenuKeydown">
             <component :is="Tag" :href="interactive ? homeHref : undefined" class="flex min-w-0 items-center gap-3 group">
                 <template v-if="showLogo">
                     <img
@@ -71,6 +90,7 @@ const isActiveNavItem = (item) => props.currentPage?.slug === item.slug || (prop
 
             <button
                 v-if="hasMenu"
+                ref="menuButton"
                 type="button"
                 :class="['md:hidden inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold', theme.navInactive]"
                 :aria-expanded="menuOpen ? 'true' : 'false'"
@@ -84,6 +104,7 @@ const isActiveNavItem = (item) => props.currentPage?.slug === item.slug || (prop
             <nav
                 v-if="mode !== 'logo_only'"
                 id="site-menu"
+                ref="menu"
                 aria-label="Site"
                 :class="[menuOpen ? 'flex' : 'hidden', 'md:flex w-full md:w-auto flex-col md:flex-row items-stretch md:items-center gap-1 sm:gap-2 md:flex-wrap', isCentered ? 'md:justify-center' : '']"
             >

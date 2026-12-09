@@ -183,12 +183,15 @@ export function completePalette(vars) {
     const primary = nudge(vars.primary, '#000000', '#ffffff', 8);
     const primarySoft = vars.primarySoft ?? mixColours(primary, '#ffffff', 0.14);
     const night = vars.night ?? mixColours(primary, '#000000', 0.55);
+    const tint = vars.tint ?? mixColours(accent, '#ffffff', 0.9);
 
     return {
         accent,
         accentBright: vars.accentBright ?? nudge(mixColours(accent, '#ffffff', 0.25), '#ffffff', primary, 4.5),
-        accentDeep: vars.accentDeep ?? nudge(mixColours(accent, '#000000', 0.2), '#000000', '#ffffff', 4.5),
-        tint: vars.tint ?? mixColours(accent, '#ffffff', 0.9),
+        // Small accent text sits on the tinted bands as well as on white, and a hero subtitle fades it to 90%, so even a
+        // given shade is darkened until it reads there.
+        accentDeep: nudge(vars.accentDeep ?? mixColours(accent, '#000000', 0.2), '#000000', tint, 5.5),
+        tint,
         heroTo: vars.heroTo ?? primarySoft,
         primary,
         primarySoft,
@@ -341,7 +344,7 @@ const MASONIC_CLASSES = {
     bodyText: 'text-slate-300',
     accentText: 'text-amber-400',
     accentBg: 'bg-amber-500',
-    footer: 'bg-blue-950 border-t border-amber-500/20 text-slate-500 dark:text-slate-400 font-sans',
+    footer: 'bg-blue-950 border-t border-amber-500/20 text-slate-400 font-sans',
 };
 
 const LODGE_SANS = '"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -383,10 +386,10 @@ const LAYOUT_TABLE = {
         wrapper: 'bg-white dark:bg-[var(--cm-night)] text-[var(--cm-ink)] dark:text-white/90 font-sans selection:bg-[var(--cm-accent)] selection:text-white',
         header: 'sticky top-0 z-50 bg-[var(--cm-accent)] text-[var(--cm-on-accent)] shadow-md',
         headerHeading: 'font-serif text-[var(--cm-on-accent)]',
-        headerBody: 'text-[var(--cm-on-accent)]/75',
+        headerBody: 'text-[var(--cm-on-accent)]',
         headerCta: 'bg-white hover:bg-[var(--cm-tint)] text-[var(--cm-accent-deep)] font-semibold',
         navActive: 'text-[var(--cm-on-accent)] border-b-2 border-transparent border-b-[color:var(--cm-on-accent)] font-semibold rounded-none',
-        navInactive: 'text-[var(--cm-on-accent)]/85 hover:text-[var(--cm-on-accent)] border-transparent rounded-none',
+        navInactive: 'text-[var(--cm-on-accent)] border-transparent rounded-none',
         heroBg: 'bg-[var(--cm-tint)] dark:bg-[var(--cm-night-soft)] text-[var(--cm-accent-deep)] dark:text-white font-serif',
         heroPill: 'bg-white dark:bg-[var(--cm-night-soft)] border-[var(--cm-accent)]/30 text-[var(--cm-accent-deep)] dark:text-[var(--cm-accent-bright)] font-sans tracking-widest',
         heroCta: 'bg-[var(--cm-accent)] hover:brightness-110 text-[var(--cm-on-accent)] font-semibold',
@@ -395,9 +398,9 @@ const LAYOUT_TABLE = {
         bodyText: 'text-[var(--cm-muted)] dark:text-white/75',
         accentText: 'text-[var(--cm-accent)] dark:text-[var(--cm-accent-bright)]',
         accentBg: 'bg-[var(--cm-accent)]',
-        footer: 'bg-[var(--cm-accent)] border-white/10 text-[var(--cm-on-accent)]/85 font-sans',
+        footer: 'bg-[var(--cm-accent)] border-white/10 text-[var(--cm-on-accent)] font-sans',
         footerHeading: 'font-serif text-[var(--cm-on-accent)]',
-        footerBody: 'text-[var(--cm-on-accent)]/75',
+        footerBody: 'text-[var(--cm-on-accent)]',
         headingFont: 'font-serif',
         radiusLg: 'rounded-2xl',
         radiusMd: 'rounded-xl',

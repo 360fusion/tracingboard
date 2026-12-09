@@ -189,5 +189,9 @@ New people: Paul Ingram (Provincial Secretary, owner of the Durham group), Ruth 
 | L1 | Secretary | Website builder, Publish, Publish now | A version is built and becomes ready |
 | L2 | Secretary | Preview the version | The lodge's home page opens from the built files |
 | L3 | Secretary | Download the version | A zip file is returned |
+| L4 | Secretary | On a phone, Tab to the version's Menu button, Enter, Tab and Shift+Tab round it, Escape | The menu opens, focus stays in it, Escape closes it and focus is back on the button |
+| L5 | Secretary | Tab once round each page of the version | Every visible link, button and form field is reached |
+| L6 | Visitor | The home page in every theme, light mode | All text meets WCAG AA contrast (4.5:1, 3:1 for large text) |
+| L7 | Visitor | The home page in every theme, dark mode | All text meets WCAG AA contrast |
 
 Not covered here: sending a version to FTP, SFTP, cPanel or GitHub (needs a real server), and real card or PayPal payments (need the providers' test accounts).

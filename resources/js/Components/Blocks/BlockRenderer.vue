@@ -563,25 +563,25 @@ const submitContactForm = (block) => {
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
                         <div>
-                            <label :for="`contact-name-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Your name <span v-if="block.name_required" class="text-rose-500">*</span></label>
+                            <label :for="`contact-name-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Your name <span v-if="block.name_required">*</span></label>
                             <input :id="`contact-name-${block.id}`" v-model="contactForm.name" type="text" :disabled="!interactive" :required="interactive && block.name_required !== false" placeholder="e.g. John Doe" :class="['w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 p-3.5 focus:border-[var(--cm-accent)] focus:ring-1 focus:ring-[var(--cm-accent)] transition-colors disabled:opacity-70 disabled:cursor-not-allowed', radiusMd]" />
-                            <span v-if="contactForm.errors.name" class="text-xs text-rose-500 mt-1 block" role="alert">{{ contactForm.errors.name }}</span>
+                            <span v-if="contactForm.errors.name" class="text-xs text-rose-700 dark:text-rose-300 mt-1 block" role="alert">{{ contactForm.errors.name }}</span>
                         </div>
                         <div>
-                            <label :for="`contact-email-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Email address <span v-if="block.email_required !== false" class="text-rose-500">*</span></label>
+                            <label :for="`contact-email-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Email address <span v-if="block.email_required !== false">*</span></label>
                             <input :id="`contact-email-${block.id}`" v-model="contactForm.email" type="email" :disabled="!interactive" :required="interactive && block.email_required !== false" placeholder="e.g. john@example.org" :class="['w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 p-3.5 focus:border-[var(--cm-accent)] focus:ring-1 focus:ring-[var(--cm-accent)] transition-colors disabled:opacity-70 disabled:cursor-not-allowed', radiusMd]" />
-                            <span v-if="contactForm.errors.email" class="text-xs text-rose-500 mt-1 block" role="alert">{{ contactForm.errors.email }}</span>
+                            <span v-if="contactForm.errors.email" class="text-xs text-rose-700 dark:text-rose-300 mt-1 block" role="alert">{{ contactForm.errors.email }}</span>
                         </div>
                     </div>
                     <div>
-                        <label :for="`contact-phone-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Phone number <span v-if="block.phone_required" class="text-rose-500">*</span></label>
+                        <label :for="`contact-phone-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Phone number <span v-if="block.phone_required">*</span></label>
                         <input :id="`contact-phone-${block.id}`" v-model="contactForm.phone" type="tel" :disabled="!interactive" :required="interactive && !!block.phone_required" placeholder="e.g. +44 7123 456789" :class="['w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 p-3.5 focus:border-[var(--cm-accent)] focus:ring-1 focus:ring-[var(--cm-accent)] transition-colors disabled:opacity-70 disabled:cursor-not-allowed', radiusMd]" />
-                        <span v-if="contactForm.errors.phone" class="text-xs text-rose-500 mt-1 block" role="alert">{{ contactForm.errors.phone }}</span>
+                        <span v-if="contactForm.errors.phone" class="text-xs text-rose-700 dark:text-rose-300 mt-1 block" role="alert">{{ contactForm.errors.phone }}</span>
                     </div>
                     <div>
-                        <label :for="`contact-message-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Message <span v-if="block.message_required !== false" class="text-rose-500">*</span></label>
+                        <label :for="`contact-message-${block.id}`" class="block text-xs font-bold uppercase tracking-wider mb-2 opacity-80">Message <span v-if="block.message_required !== false">*</span></label>
                         <textarea :id="`contact-message-${block.id}`" v-model="contactForm.message" rows="5" :disabled="!interactive" :required="interactive && block.message_required !== false" placeholder="Write your message or inquiry here..." :class="['w-full bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 p-3.5 focus:border-[var(--cm-accent)] focus:ring-1 focus:ring-[var(--cm-accent)] transition-colors disabled:opacity-70 disabled:cursor-not-allowed', radiusMd]"></textarea>
-                        <span v-if="contactForm.errors.message" class="text-xs text-rose-500 mt-1 block" role="alert">{{ contactForm.errors.message }}</span>
+                        <span v-if="contactForm.errors.message" class="text-xs text-rose-700 dark:text-rose-300 mt-1 block" role="alert">{{ contactForm.errors.message }}</span>
                     </div>
                     <button type="submit" :disabled="!interactive || contactForm.processing" :class="['w-full py-4 font-black text-sm uppercase tracking-wider shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed', radiusMd, blockTheme.heroCta]">
                         <span>{{ contactForm.processing ? 'Sending message...' : (block.button_text || 'Send message') }}</span><span>→</span>
