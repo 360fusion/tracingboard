@@ -13,6 +13,7 @@ use App\Models\SiteDeployTarget;
 use App\Models\SiteRelease;
 use App\Models\User;
 use App\Support\ClubPermissions;
+use App\Support\ZiggyScript;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -286,6 +287,8 @@ class StaticSiteBuilder
         $original = app('request');
         $session = app('session.store');
         [$sessionId, $sessionData] = [$session->getId(), $session->all()];
+        // Forgetting the user is not enough: the session guard reads them back from the session's login key.
+        $session->flush();
         Auth::forgetUser();
 
         try {
@@ -327,6 +330,18 @@ class StaticSiteBuilder
         $html = (string) preg_replace('#<script data-inertia-devtools-id[^>]*>[^<]*</script>#', '', $html);
         // Laravel Herd adds its own editor script to pages it serves locally, which Chrome then copies.
         $html = (string) preg_replace('#<script[^>]*src="[^"]*/herd-studio/[^"]*"[^>]*></script>#', '', $html);
+        // Laravel Boost's browser logger, added to pages served while developing.
+        $html = (string) preg_replace('#<script id="browser-logger-active"[^>]*>.*?</script>#s', '', $html);
+
+        // The route table: one copy saved with the version, shared by every page.
+        $html = (string) preg_replace_callback('~<script src="https?://'.$host.'/ziggy/(guest|member|staff|all)/([a-f0-9]{16})"></script>~', function (array $m) use ($dir) {
+            $file = "build/routes-{$m[1]}-{$m[2]}.js";
+            if (! is_file($dir.'/'.$file)) {
+                $this->writeFile($dir.'/'.$file, ZiggyScript::body($m[1] === 'all' ? null : $m[1]));
+            }
+
+            return '<script src="/'.$file.'"></script>';
+        }, $html);
 
         // Built CSS/JS and uploaded images: /build/... and /storage/..., copying each image into the release.
         $html = (string) preg_replace_callback('~https?:'.$slash.$slash.$host.$slash.'(build|storage)'.$slash.'([^"\'\s)<>?\\\\]*(?:\\\\/[^"\'\s)<>?\\\\]*)*)~', function (array $m) use ($dir) {

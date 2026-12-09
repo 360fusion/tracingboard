@@ -13,8 +13,8 @@ use Tighten\Ziggy\Ziggy;
  * and keeps it until a deploy changes the routes, instead of reading it inside every page it opens. Like Ziggy's own
  * inline script, the file sets the table and the global route() function that page scripts call.
  *
- * Where a separate file cannot be fetched it stays inside the page: a static website export, and a lodge's own domain
- * (which sends app addresses on to the main site).
+ * Where a separate file cannot be fetched it stays inside the page: a lodge's own domain (which sends app addresses on
+ * to the main site). A static website export keeps one copy of the file with each version.
  */
 final class ZiggyScript
 {
@@ -23,7 +23,13 @@ final class ZiggyScript
         $request = request();
         $ownAddress = $request->getHost() === parse_url((string) config('app.url'), PHP_URL_HOST);
 
-        if ($request->attributes->get('static_site') || ! $ownAddress) {
+        // A static website export gets the file too (a full address, so Chrome can load it while drawing the page); the
+        // builder saves one copy with each version, so every page shares it rather than carrying it inline.
+        if ($request->attributes->get('static_site')) {
+            return '<script src="'.e(route('ziggy.routes', ['group' => $group ?? 'all', 'hash' => self::hash()])).'"></script>';
+        }
+
+        if (! $ownAddress) {
             return self::inline($group);
         }
 

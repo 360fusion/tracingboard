@@ -112,6 +112,34 @@ class StaticSiteTest extends TestCase
         $this->assertStringContainsString('https://www.fraternity.example/history', $this->file($release, 'sitemap.xml'));
     }
 
+    public function test_a_build_started_by_a_signed_in_admin_is_drawn_for_a_signed_out_visitor_with_one_shared_route_table(): void
+    {
+        $this->admin->forceFill(['name' => 'Alexandra Publisher', 'email' => 'publisher@fraternity.example'])->save();
+        // Signed in the way a web request is: the session's login key, which the session guard reads back.
+        $this->actingAs($this->admin)->get('/members/dashboard');
+
+        $release = $this->build();
+
+        $this->assertSame('ready', $release->status, (string) $release->error);
+        foreach (['index.html', 'history/index.html'] as $page) {
+            $html = $this->file($release, $page);
+            $this->assertStringNotContainsString('Alexandra Publisher', $html);
+            $this->assertStringNotContainsString('publisher@fraternity.example', $html);
+            $this->assertStringNotContainsString('"admin.', $html);
+            $this->assertStringNotContainsString('const Ziggy', $html);
+            $this->assertMatchesRegularExpression('~<script src="/build/routes-guest-[a-f0-9]{16}\.js"></script>~', $html);
+        }
+
+        preg_match('~/build/(routes-guest-[a-f0-9]{16}\.js)~', $this->file($release, 'index.html'), $m);
+        $routes = $this->file($release, 'build/'.$m[1]);
+        $this->assertStringContainsString('const Ziggy', $routes);
+        $this->assertStringNotContainsString('"admin.', $routes);
+        $this->assertStringNotContainsString('"superadmin.', $routes);
+        $this->assertArrayHasKey('build/'.$m[1], StaticSiteBuilder::manifest($release));
+        // The publisher is still signed in afterwards.
+        $this->assertSame($this->admin->id, auth()->id());
+    }
+
     public function test_a_build_carries_only_the_public_sites_code(): void
     {
         $release = $this->build();
