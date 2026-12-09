@@ -47,7 +47,11 @@ class DeployStaticSite implements ShouldQueue
         }
 
         $deployer->run($this->deploy);
-        $deploy = $this->deploy->fresh(['club', 'target']);
+        $deploy = $this->deploy->fresh(['club', 'target.club']);
+
+        if ($deploy?->status === 'done' && $deploy->target && SiteDeployer::publicAddress($deploy->target)) {
+            CheckStaticSiteLive::start($deploy);
+        }
 
         if ($this->automatic && $deploy?->status === 'failed' && $deploy->club) {
             StaticSiteBuilder::tellWebsiteEditors($deploy->club, 'Your website could not be sent to '.($deploy->target->name ?? 'its destination'),

@@ -11,7 +11,9 @@ use App\Models\Club;
 use App\Models\SiteDeploy;
 use App\Models\SiteDeployTarget;
 use App\Models\SiteRelease;
+use App\Services\StaticSite\SiteDeployer;
 use App\Services\StaticSite\StaticSiteBuilder;
+use App\Services\StaticSite\StaticSiteException;
 use App\Support\ClubDomain;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -180,6 +182,7 @@ class StaticSiteController extends Controller
         };
 
         $config['auto_send'] = (bool) ($data['auto_send'] ?? false);
+        $config['public_url'] = filled($data['public_url'] ?? null) ? rtrim($data['public_url'], '/') : null;
 
         // A blank password or token on an edit keeps the saved one (it is never sent back to the browser).
         $secret = in_array($data['type'], ['github', 'cpanel'], true) ? 'token' : 'password';
@@ -191,6 +194,10 @@ class StaticSiteController extends Controller
         $old = $target->exists ? $target->config : [];
         if ($data['type'] === 'sftp' && isset($old['host_key']) && ($old['host'] ?? null) === $config['host'] && (int) ($old['port'] ?? 0) === $config['port']) {
             $config['host_key'] = $old['host_key'];
+        }
+        // GitHub Pages stays on while it is still the same repository.
+        if ($data['type'] === 'github' && ! empty($old['pages']) && ($old['repository'] ?? null) === $config['repository']) {
+            $config += collect($old)->only(['pages', 'pages_status', 'pages_url'])->all();
         }
 
         $target->fill(['type' => $data['type'], 'name' => $data['name'], 'config' => $config])->save();
@@ -227,6 +234,21 @@ class StaticSiteController extends Controller
         return back()->with('success', 'Sending version '.$release->id.' to '.$target->name.'.');
     }
 
+    /** Turns on GitHub Pages for a GitHub destination, or refreshes what GitHub says about it. */
+    public function githubPages(string $clubSlug, int $targetId, SiteDeployer $deployer): RedirectResponse
+    {
+        $club = $this->findClub($clubSlug);
+        $target = SiteDeployTarget::where('club_id', $club->id)->where('type', 'github')->findOrFail($targetId);
+
+        try {
+            $pages = $deployer->githubPages($target);
+        } catch (StaticSiteException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'GitHub Pages is on'.($pages['url'] ? ' at '.$pages['url'] : '').'. Send the live version to publish it there.');
+    }
+
     private function release(string $clubSlug, int $releaseId): SiteRelease
     {
         $club = $this->findClub($clubSlug);
@@ -243,6 +265,9 @@ class StaticSiteController extends Controller
     private function publishing(Club $club): array
     {
         $releases = SiteRelease::where('club_id', $club->id)->with('creator:id,name')->latest('id')->limit(10)->get();
+        // The newest check of each destination.
+        $checks = SiteDeploy::whereIn('id', SiteDeploy::selectRaw('max(id)')->where('club_id', $club->id)->whereNotNull('check_status')->groupBy('site_deploy_target_id'))
+            ->get()->keyBy('site_deploy_target_id');
 
         return [
             'serving' => ! empty($club->settings['static_site_serve']),
@@ -267,12 +292,19 @@ class StaticSiteController extends Controller
                 'created_by' => $release->creator?->name,
                 'created_at' => $release->created_at?->toIso8601String(),
             ])->values(),
-            'targets' => SiteDeployTarget::where('club_id', $club->id)->orderBy('name')->get()->map(fn (SiteDeployTarget $target) => [
+            'targets' => SiteDeployTarget::where('club_id', $club->id)->orderBy('name')->get()->each(fn (SiteDeployTarget $target) => $target->setRelation('club', $club))->map(fn (SiteDeployTarget $target) => [
                 'id' => $target->id,
                 'type' => $target->type,
                 'name' => $target->name,
                 // Everything but the password or token, which never leaves the server.
                 ...collect($target->config)->except(['password', 'token'])->all(),
+                'check_address' => SiteDeployer::publicAddress($target),
+                'last_check' => ($check = $checks->get($target->id)) ? [
+                    'release_id' => $check->site_release_id,
+                    'status' => $check->check_status,
+                    'message' => $check->check_message,
+                    'checked_at' => $check->checked_at?->toIso8601String(),
+                ] : null,
             ])->values(),
             'deploys' => SiteDeploy::where('club_id', $club->id)->with(['target:id,name', 'user:id,name'])->latest('id')->limit(15)->get()->map(fn (SiteDeploy $deploy) => [
                 'id' => $deploy->id,
@@ -282,6 +314,8 @@ class StaticSiteController extends Controller
                 'files_sent' => $deploy->files_sent,
                 'files_deleted' => $deploy->files_deleted,
                 'message' => $deploy->message,
+                'check_status' => $deploy->check_status,
+                'check_message' => $deploy->check_message,
                 'user' => $deploy->user?->name,
                 'created_at' => $deploy->created_at?->toIso8601String(),
             ])->values(),

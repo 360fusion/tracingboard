@@ -227,6 +227,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/{clubSlug}/admin/pages/publish/targets', [StaticSiteController::class, 'saveTarget'])->name('admin.pages.publish.targets.save');
     Route::delete('/{clubSlug}/admin/pages/publish/targets/{targetId}', [StaticSiteController::class, 'destroyTarget'])->whereNumber('targetId')->name('admin.pages.publish.targets.destroy');
     Route::post('/{clubSlug}/admin/pages/publish/targets/{targetId}/deploy', [StaticSiteController::class, 'deploy'])->whereNumber('targetId')->middleware('throttle:10,1,publish')->name('admin.pages.publish.targets.deploy');
+    Route::post('/{clubSlug}/admin/pages/publish/targets/{targetId}/github-pages', [StaticSiteController::class, 'githubPages'])->whereNumber('targetId')->middleware('throttle:10,1,publish')->name('admin.pages.publish.targets.github_pages');
     Route::get('/{clubSlug}/admin/pages/overview', [PageSiteSettingsController::class, 'overview'])->name('admin.pages.overview');
     Route::post('/{clubSlug}/admin/pages/redirects', [PageRedirectController::class, 'storeRedirect'])->name('admin.pages.redirects.store');
     Route::delete('/{clubSlug}/admin/pages/redirects/{id}', [PageRedirectController::class, 'destroyRedirect'])->name('admin.pages.redirects.destroy');
