@@ -349,13 +349,13 @@ class StaticSiteBuilder
         $html = (string) preg_replace('#<script id="browser-logger-active"[^>]*>.*?</script>#s', '', $html);
 
         // The route table: one copy saved with the version, shared by every page.
-        $html = (string) preg_replace_callback('~<script src="https?://'.$host.'/ziggy/(guest|member|staff|all)/([a-f0-9]{16})"></script>~', function (array $m) use ($dir) {
+        $html = (string) preg_replace_callback('~<script src="https?://'.$host.'/ziggy/(guest|member|staff|all)/([a-f0-9]{16})"></script>~', function (array $m) use ($dir, $club) {
             $file = "build/routes-{$m[1]}-{$m[2]}.js";
             if (! is_file($dir.'/'.$file)) {
                 $this->writeFile($dir.'/'.$file, ZiggyScript::body($m[1] === 'all' ? null : $m[1]));
             }
 
-            return '<script src="/'.$file.'"></script>';
+            return '<script src="'.self::basePath($club).'/'.$file.'"></script>';
         }, $html);
 
         // Built CSS/JS and uploaded images: /build/... and /storage/... (under the site's folder, if it has one), copying
