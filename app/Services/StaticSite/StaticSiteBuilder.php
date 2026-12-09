@@ -68,7 +68,7 @@ class StaticSiteBuilder
             File::ensureDirectoryExists($dir);
 
             $pages = $this->writePages($club, $dir, $release);
-            $this->copyBuild($dir);
+            $this->copyBuild($dir, self::basePath($club));
             $this->writeExtras($club, $dir);
             $manifest = $this->writeManifest($dir);
 
@@ -250,6 +250,18 @@ class StaticSiteBuilder
         return $address ?: ($club->custom_domain ? 'https://'.$club->custom_domain : null);
     }
 
+    /**
+     * The folder the static website lives in when its address has a path (https://example.org/lodge gives /lodge), so
+     * every link and file of the version starts with it; empty for a site at the root of its address. Anything but plain
+     * folder names gives empty, so a stored value can never reach the files' code or the server rules.
+     */
+    public static function basePath(Club $club): string
+    {
+        $path = rtrim((string) parse_url((string) self::siteAddress($club), PHP_URL_PATH), '/');
+
+        return preg_match('#^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$#', $path) === 1 ? $path : '';
+    }
+
     public static function keepsUpdated(Club $club): bool
     {
         return ! empty($club->settings['static_site_serve'])
@@ -257,15 +269,18 @@ class StaticSiteBuilder
     }
 
     /**
-     * @return array{platform: string, server_paths: list<string>, server_pages: list<string>}
+     * `base` (the site's folder, see basePath()) is only there for a site that lives in a folder.
+     *
+     * @return array{platform: string, server_paths: list<string>, server_pages: list<string>, base?: string}
      */
     public static function flags(Club $club): array
     {
-        return [
+        return array_filter([
             'platform' => rtrim((string) config('app.url'), '/'),
             'server_paths' => self::SERVER_PATHS,
             'server_pages' => Page::where('club_id', $club->id)->live()->where('is_members_only', true)->pluck('slug')->values()->all(),
-        ];
+            'base' => self::basePath($club),
+        ], fn ($value, string $key) => $key !== 'base' || $value !== '', ARRAY_FILTER_USE_BOTH);
     }
 
     /**
@@ -343,15 +358,17 @@ class StaticSiteBuilder
             return '<script src="/'.$file.'"></script>';
         }, $html);
 
-        // Built CSS/JS and uploaded images: /build/... and /storage/..., copying each image into the release.
-        $html = (string) preg_replace_callback('~https?:'.$slash.$slash.$host.$slash.'(build|storage)'.$slash.'([^"\'\s)<>?\\\\]*(?:\\\\/[^"\'\s)<>?\\\\]*)*)~', function (array $m) use ($dir) {
+        // Built CSS/JS and uploaded images: /build/... and /storage/... (under the site's folder, if it has one), copying
+        // each image into the release.
+        $folder = self::basePath($club);
+        $html = (string) preg_replace_callback('~https?:'.$slash.$slash.$host.$slash.'(build|storage)'.$slash.'([^"\'\s)<>?\\\\]*(?:\\\\/[^"\'\s)<>?\\\\]*)*)~', function (array $m) use ($dir, $folder) {
             $path = str_replace('\\/', '/', $m[6]);
 
             if ($m[4] === 'storage') {
                 $this->copyStorageFile(rawurldecode($path), $dir);
             }
 
-            return $m[3].$m[4].$m[5].$m[6];
+            return ($m[3] === '/' ? $folder : str_replace('/', '\\/', $folder)).$m[3].$m[4].$m[5].$m[6];
         }, $html);
 
         // Links to the site's own pages lose the platform and /site/{club} prefix; the server-only paths keep both. The
@@ -359,9 +376,10 @@ class StaticSiteBuilder
         $siteBase = self::siteAddress($club) ?? '';
         $serverOnly = implode('|', array_map(fn ($path) => preg_quote($path, '~'), self::SERVER_PATHS));
 
-        // Link previews need a full address for their image.
+        // Link previews need a full address for their image (whose path already starts with the site's folder).
         if ($siteBase !== '') {
-            $html = (string) preg_replace('~(<meta (?:property|name)="(?:og|twitter):image" content=")/~', '$1'.$siteBase.'/', $html);
+            $origin = substr($siteBase, 0, strlen($siteBase) - strlen($folder));
+            $html = (string) preg_replace('~(<meta (?:property|name)="(?:og|twitter):image" content=")/~', '$1'.$origin.'/', $html);
         }
 
         return (string) preg_replace_callback('~https?:'.$slash.$slash.$host.$slash.'site'.$slash.preg_quote($club->slug, '~')
@@ -406,16 +424,19 @@ class StaticSiteBuilder
 
         $this->writeFile($dir.'/robots.txt', "User-agent: *\nAllow: /\n".(is_file($dir.'/sitemap.xml') ? "Sitemap: {$siteBase}/sitemap.xml\n" : ''));
         $this->writeFile($dir.'/.htaccess', $this->htaccess($club));
+        $this->writeFile($dir.'/_headers', $this->headersFile($club));
+        $this->writeFile($dir.'/_redirects', $this->redirectsFile($club));
+        // GitHub Pages runs Jekyll otherwise, which leaves out every file starting with _ (these two).
+        $this->writeFile($dir.'/.nojekyll', '');
     }
 
     /**
      * For Apache (what cPanel hosting runs): the not-found page, and the site's redirects as permanent or temporary
-     * redirects. Every value is stripped of quotes and line breaks so nothing a page admin typed can add a directive.
+     * redirects.
      */
     private function htaccess(Club $club): string
     {
-        $clean = fn (string $value) => preg_replace('/["\\\\\x00-\x1f\x7f\s]/', '', $value);
-        $lines = ['# Written by Tracing Board with each published version of the website.', 'ErrorDocument 404 /404.html', 'Options -Indexes', '<IfModule mod_headers.c>'];
+        $lines = ['# Written by Tracing Board with each published version of the website.', 'ErrorDocument 404 '.self::basePath($club).'/404.html', 'Options -Indexes', '<IfModule mod_headers.c>'];
 
         foreach (self::securityHeaders() as $name => $value) {
             $lines[] = '    Header always set '.$name.' "'.$value.'"';
@@ -423,20 +444,76 @@ class StaticSiteBuilder
         $lines[] = '    Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS';
         $lines[] = '</IfModule>';
 
+        foreach ($this->redirects($club) as [$code, $from, $to]) {
+            $lines[] = 'Redirect '.$code.' "'.$from.'" "'.$to.'"';
+        }
+
+        return implode("\n", $lines)."\n";
+    }
+
+    /** The security headers for Netlify and Cloudflare Pages, which read them from a `_headers` file. */
+    private function headersFile(Club $club): string
+    {
+        $folder = self::basePath($club);
+        $lines = ['# Written by Tracing Board with each published version of the website.', $folder.'/*'];
+
+        foreach ([...self::securityHeaders(), 'Strict-Transport-Security' => 'max-age=31536000'] as $name => $value) {
+            $lines[] = '  '.$name.': '.$value;
+        }
+        // Built files have hashed names and never change.
+        $lines[] = $folder.'/build/*';
+        $lines[] = '  Cache-Control: public, max-age=31536000, immutable';
+
+        return implode("\n", $lines)."\n";
+    }
+
+    /**
+     * The site's redirects for Netlify and Cloudflare Pages (`_redirects`). Both serve 404.html for a missing address at
+     * the root on their own; a site in a folder says so for its folder (the last rule, so it never hides a redirect).
+     */
+    private function redirectsFile(Club $club): string
+    {
+        $lines = ['# Written by Tracing Board with each published version of the website.'];
+
+        foreach ($this->redirects($club) as [$code, $from, $to]) {
+            $lines[] = $from.' '.$to.' '.$code;
+        }
+
+        $folder = self::basePath($club);
+        if ($folder !== '') {
+            $lines[] = $folder.'/* '.$folder.'/404.html 404';
+        }
+
+        return implode("\n", $lines)."\n";
+    }
+
+    /**
+     * The renamed pages' old addresses and the site's own redirects, as [status, from, to], under the site's folder.
+     * Every value is stripped of quotes, spaces and line breaks so nothing a page admin typed can add a directive or rule.
+     *
+     * @return list<array{0: int, 1: string, 2: string}>
+     */
+    private function redirects(Club $club): array
+    {
+        $clean = fn (string $value) => (string) preg_replace('/["\\\\\x00-\x1f\x7f\s]/', '', $value);
+        $folder = self::basePath($club);
+        $redirects = [];
+
         $pages = Page::where('club_id', $club->id)->pluck('slug', 'id');
         foreach (PageRedirect::where('club_id', $club->id)->get() as $redirect) {
             $slug = $pages[$redirect->page_id] ?? null;
             if ($slug !== null) {
-                $lines[] = 'Redirect 301 "/'.$clean($redirect->old_slug).'" "/'.($slug === 'home' ? '' : $clean($slug)).'"';
+                $redirects[] = [301, $folder.'/'.$clean($redirect->old_slug), $folder.'/'.($slug === 'home' ? '' : $clean($slug))];
             }
         }
 
         foreach (ClubRedirect::where('club_id', $club->id)->get() as $redirect) {
-            $to = str_replace(url('/site/'.$club->slug), '', (string) $redirect->to_url);
-            $lines[] = 'Redirect '.($redirect->is_permanent ? '301' : '302').' "'.$clean($redirect->from_path).'" "'.($clean($to) ?: '/').'"';
+            // A link to one of the site's own pages loses the platform's /site/{club}; any other root address joins the folder.
+            $to = $clean((string) preg_replace('#^(?:'.preg_quote(url('/'), '#').')?/site/'.preg_quote($club->slug, '#').'(?=/|$)#', '', (string) $redirect->to_url)) ?: '/';
+            $redirects[] = [$redirect->is_permanent ? 301 : 302, $folder.$clean($redirect->from_path), str_starts_with($to, '/') ? $folder.$to : $to];
         }
 
-        return implode("\n", $lines)."\n";
+        return $redirects;
     }
 
     /**
@@ -464,7 +541,7 @@ class StaticSiteBuilder
      * screens): the two entry files, the page components the written pages name, and everything those import, lazily
      * loaded blocks included. The app entry's own lazy imports are every page of the app, so only those are skipped.
      */
-    private function copyBuild(string $dir): void
+    private function copyBuild(string $dir, string $folder): void
     {
         if (! is_file(public_path('build/manifest.json'))) {
             throw new StaticSiteException('The app\'s code has not been built on this server yet (run "npm run build").');
@@ -509,6 +586,11 @@ class StaticSiteBuilder
             if (is_file($from)) {
                 File::ensureDirectoryExists(dirname($dir.'/build/'.$file));
                 File::copy($from, $dir.'/build/'.$file);
+
+                // The code loads its own chunks, styles and fonts from /build/: a site in a folder loads them from there.
+                if ($folder !== '' && in_array(pathinfo($file, PATHINFO_EXTENSION), ['js', 'css'], true)) {
+                    file_put_contents($dir.'/build/'.$file, str_replace('/build/', $folder.'/build/', (string) file_get_contents($from)));
+                }
             }
         }
     }

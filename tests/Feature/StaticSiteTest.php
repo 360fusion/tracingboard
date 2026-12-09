@@ -164,7 +164,9 @@ class StaticSiteTest extends TestCase
 
         $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'http://lodge.example.org/'])
             ->assertSessionHasErrors('site_url');
-        $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'https://Lodge.example.org/anything?x=1'])
+        $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'https://lodge.example.org/a/../b'])
+            ->assertSessionHasErrors('site_url');
+        $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'https://Lodge.example.org/?x=1#top'])
             ->assertSessionHasNoErrors();
         $this->assertSame('https://lodge.example.org', $this->club->fresh()->settings['static_site_url']);
 
@@ -172,6 +174,80 @@ class StaticSiteTest extends TestCase
         $this->assertStringContainsString('<link rel="canonical" href="https://lodge.example.org/history">', $this->file($release, 'history/index.html'));
         $this->assertStringContainsString('https://lodge.example.org/history', $this->file($release, 'sitemap.xml'));
         $this->assertStringContainsString('Sitemap: https://lodge.example.org/sitemap.xml', $this->file($release, 'robots.txt'));
+    }
+
+    public function test_a_build_carries_the_404_page_headers_and_redirects_for_any_static_host(): void
+    {
+        ClubRedirect::create(['club_id' => $this->club->id, 'from_path' => '/old-page', 'to_url' => '/site/lodge-of-fraternity/history', 'is_permanent' => true]);
+        ClubRedirect::create(['club_id' => $this->club->id, 'from_path' => '/shop', 'to_url' => "https://shop.example.org/\n/* /evil 200", 'is_permanent' => false]);
+
+        $release = $this->build();
+        $manifest = StaticSiteBuilder::manifest($release);
+
+        // In the manifest, so pushes and the zip carry them; 404.html at the root, where GitHub Pages and Cloudflare look.
+        foreach (['404.html', '.htaccess', '_headers', '_redirects', '.nojekyll'] as $path) {
+            $this->assertArrayHasKey($path, $manifest);
+        }
+
+        $headers = $this->file($release, '_headers');
+        $this->assertStringContainsString("\n/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'", $headers);
+        $this->assertStringContainsString("\n  X-Frame-Options: SAMEORIGIN\n", $headers);
+        $this->assertStringContainsString("\n/build/*\n  Cache-Control: public, max-age=31536000, immutable\n", $headers);
+
+        $redirects = $this->file($release, '_redirects');
+        $this->assertStringContainsString("\n/old-page /history 301\n", $redirects);
+        $this->assertStringContainsString("\n/shop https://shop.example.org//*/evil200 302\n", $redirects, 'a line break or space cannot add a rule');
+        $this->assertStringContainsString('Redirect 301 "/old-page" "/history"', $this->file($release, '.htaccess'));
+    }
+
+    public function test_a_version_built_for_a_folder_keeps_every_link_and_file_inside_it(): void
+    {
+        $this->club->update(['custom_domain' => null, 'domain_status' => 'pending']);
+        $this->actingAs($this->admin)->post("/{$this->club->slug}/admin/pages/publish/address", ['site_url' => 'https://lodge.example.org/our-lodge/'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('https://lodge.example.org/our-lodge', $this->club->fresh()->settings['static_site_url']);
+        ClubRedirect::create(['club_id' => $this->club->id, 'from_path' => '/old-page', 'to_url' => '/site/lodge-of-fraternity/history', 'is_permanent' => true]);
+
+        $release = $this->build();
+        $this->assertSame('ready', $release->status, (string) $release->error);
+
+        foreach (array_keys(StaticSiteBuilder::manifest($release)) as $path) {
+            $contents = $this->file($release, $path);
+
+            if (str_ends_with($path, '.html')) {
+                // Every root address in the HTML and in the page's data starts with the folder.
+                preg_match_all('~(?:href|src|action|content)="(/[^/"][^"]*)"~', $contents, $attributes);
+                preg_match_all('~"(\\\\/[^\\\\"][^"]*)"~', $contents, $data);
+                foreach ([...$attributes[1], ...str_replace('\/', '/', $data[1])] as $address) {
+                    $this->assertMatchesRegularExpression('~^/(our-lodge(/|$)|site/)~', $address, "{$path}: {$address}");
+                }
+            }
+
+            if (preg_match('~\.(js|css)$~', $path)) {
+                $this->assertDoesNotMatchRegularExpression('~(?<!/our-lodge)/build/~', $contents, $path);
+            }
+        }
+
+        $history = $this->file($release, 'history/index.html');
+        $this->assertStringContainsString('src="/our-lodge/build/', $history);
+        $this->assertStringContainsString('"\/our-lodge\/storage\/media\/7\/crest.png"', $history);
+        $this->assertStringContainsString('"url":"\/our-lodge\/history"', $history);
+        $this->assertStringContainsString('"base":"\/our-lodge"', $history);
+        $this->assertStringContainsString('<link rel="canonical" href="https://lodge.example.org/our-lodge/history">', $history);
+        $this->assertStringContainsString('https://lodge.example.org/our-lodge/history', $this->file($release, 'sitemap.xml'));
+
+        $this->assertStringContainsString('ErrorDocument 404 /our-lodge/404.html', $this->file($release, '.htaccess'));
+        $this->assertStringContainsString('Redirect 301 "/our-lodge/old-page" "/our-lodge/history"', $this->file($release, '.htaccess'));
+        $this->assertStringContainsString("\n/our-lodge/old-page /our-lodge/history 301\n/our-lodge/* /our-lodge/404.html 404\n", $this->file($release, '_redirects'));
+        $this->assertStringContainsString("\n/our-lodge/*\n  Content-Security-Policy:", $this->file($release, '_headers'));
+
+        // The preview still shows it under the Publish screen's address.
+        $prefix = "/{$this->club->slug}/admin/pages/publish/releases/{$release->id}/preview";
+        $html = $this->actingAs($this->admin)->get($prefix.'/history/')->assertOk()->getContent();
+        $this->assertStringContainsString('src="'.$prefix.'/build/', $html);
+        $this->assertStringContainsString('"staticSite":{"base":"'.str_replace('/', '\\/', $prefix).'"', $html);
+        $this->assertStringNotContainsString('="/our-lodge', $html);
+        $this->assertStringNotContainsString('"\/our-lodge', $html);
     }
 
     public function test_nothing_a_visitor_could_not_see_goes_into_a_build(): void
