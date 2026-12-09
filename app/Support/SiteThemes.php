@@ -26,6 +26,16 @@ class SiteThemes
     public const COLOR_SCHEMES = ['navy_gold', 'rust_stone', 'crimson_rose', 'violet_coral', 'forest_moss', 'ocean_teal', 'lodge_navy_gold', 'lodge_burgundy_gold'];
 
     /**
+     * Each built-in colour scheme's deep colour (its `primary` in siteThemes.js).
+     *
+     * @var array<string, string>
+     */
+    private const PRIMARY = [
+        'navy_gold' => '#0f172a', 'rust_stone' => '#1c1917', 'crimson_rose' => '#4a0d18', 'violet_coral' => '#2e1065',
+        'forest_moss' => '#052e16', 'ocean_teal' => '#083344', 'lodge_navy_gold' => '#1b2a4a', 'lodge_burgundy_gold' => '#6b2d3e',
+    ];
+
+    /**
      * A lodge can save up to this many colour schemes of its own (settings.custom_color_schemes).
      */
     public const MAX_CUSTOM_SCHEMES = 2;
@@ -42,6 +52,23 @@ class SiteThemes
         $schemes = $club->settings['custom_color_schemes'] ?? [];
 
         return is_array($schemes) ? array_values(array_filter($schemes, fn ($scheme) => is_array($scheme) && isset($scheme['id'], $scheme['name'], $scheme['primary'], $scheme['accent']))) : [];
+    }
+
+    /**
+     * The deep colour of the club's website theme, as `#rrggbb` (its generated tab icon uses it).
+     */
+    public static function primaryColour(Club $club): string
+    {
+        $theme = (string) ($club->settings['website_theme'] ?? self::DEFAULT);
+
+        if ($theme === self::LEGACY) {
+            return '#0c1938';
+        }
+
+        $scheme = explode(':', $theme, 2)[1] ?? '';
+        $colour = self::PRIMARY[$scheme] ?? (collect(self::customSchemes($club))->firstWhere('id', $scheme)['primary'] ?? '');
+
+        return preg_match('/^#[0-9a-f]{6}$/i', (string) $colour) ? strtolower((string) $colour) : self::PRIMARY['rust_stone'];
     }
 
     /**

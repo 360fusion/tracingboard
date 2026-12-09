@@ -8,11 +8,13 @@ use App\Models\ClubRedirect;
 use App\Models\ClubType;
 use App\Models\Event;
 use App\Models\Page;
+use App\Models\Post;
 use App\Models\User;
 use App\Support\FooterCopyright;
 use App\Support\SiteAnnouncement;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SiteSearchAndToolsTest extends TestCase
@@ -27,6 +29,7 @@ class SiteSearchAndToolsTest extends TestCase
     {
         parent::setUp();
 
+        Storage::fake('public');
         $type = ClubType::create(['name' => 'Lodge', 'code' => 'lodge']);
         $this->club = Club::create(['name' => 'Lodge of Fraternity', 'slug' => 'lodge-of-fraternity', 'club_type_id' => $type->id, 'email' => 'club@example.org']);
         $this->otherClub = Club::create(['name' => 'Bath Lodge', 'slug' => 'bath-lodge', 'club_type_id' => $type->id, 'email' => 'bath@example.org']);
@@ -89,6 +92,85 @@ class SiteSearchAndToolsTest extends TestCase
 
         $this->get(route('public.site', ['clubSlug' => $this->club->slug, 'pageSlug' => 'history']))
             ->assertSee('<meta property="og:image" content="https://cdn.example.org/site.jpg">', false);
+    }
+
+    private function ogImage(string $pageSlug = 'history'): ?string
+    {
+        $html = $this->get(route('public.site', ['clubSlug' => $this->club->slug, 'pageSlug' => $pageSlug]))->assertOk()->getContent();
+
+        return preg_match('/<meta property="og:image" content="([^"]*)">/', $html, $m) ? $m[1] : null;
+    }
+
+    public function test_without_a_share_image_the_logo_then_the_pages_own_pictures_are_used(): void
+    {
+        $page = $this->page(['blocks' => [
+            ['id' => 'a', 'type' => 'hero', 'title' => 'Off', 'image_url' => '/storage/hidden.jpg', 'hidden' => true],
+            ['id' => 'b', 'type' => 'slideshow', 'slides' => [['image_url' => '/storage/slide-1.jpg'], ['image_url' => '/storage/slide-2.jpg']]],
+            ['id' => 'c', 'type' => 'image', 'url' => '/storage/later.jpg'],
+        ]]);
+
+        // The opening slideshow's first picture (a switched-off element is not on the page).
+        $this->assertSame(url('/storage/slide-1.jpg'), $this->ogImage());
+
+        // Further down: the first picture anywhere, here the second in a gallery after an empty one.
+        $page->update(['blocks' => [
+            ['id' => 'a', 'type' => 'text', 'content' => '<p>Hello</p>'],
+            ['id' => 'b', 'type' => 'images', 'items' => [['url' => ''], ['url' => 'https://cdn.example.org/gallery.jpg']]],
+            ['id' => 'c', 'type' => 'media_text', 'image_url' => '/storage/later.jpg'],
+        ]]);
+        $this->assertSame('https://cdn.example.org/gallery.jpg', $this->ogImage());
+
+        // The club logo comes before the page's pictures.
+        $this->club->update(['logo_url' => '/storage/logo.png']);
+        $this->assertSame(url('/storage/logo.png'), $this->ogImage());
+
+        // Nothing at all: no picture.
+        $this->club->update(['logo_url' => null]);
+        $page->update(['blocks' => [['id' => 'a', 'type' => 'text', 'content' => '<p>Hello</p>']]]);
+        $this->assertNull($this->ogImage());
+    }
+
+    public function test_a_news_article_is_shared_with_its_cover_picture_first(): void
+    {
+        $this->setting('share_image_url', 'https://cdn.example.org/site.jpg');
+        Post::create(['club_id' => $this->club->id, 'author_id' => $this->admin()->id, 'title' => 'Installation', 'slug' => 'installation', 'content' => '<p>News</p>',
+            'status' => 'published', 'published_at' => now()->subDay(), 'visibility' => Visibility::Public->value, 'cover_image_url' => '/storage/cover.jpg']);
+
+        $this->get(route('public.site.post', ['clubSlug' => $this->club->slug, 'postSlug' => 'installation']))
+            ->assertSee('<meta property="og:image" content="'.url('/storage/cover.jpg').'">', false);
+    }
+
+    public function test_the_tab_icon_falls_back_to_the_logo_then_a_drawn_initial(): void
+    {
+        $this->page();
+        $get = fn () => $this->get(route('public.site', ['clubSlug' => $this->club->slug, 'pageSlug' => 'history']))->assertOk()->getContent();
+
+        $this->club->update(['logo_url' => '/storage/logo.png']);
+        $html = $get();
+        $this->assertStringContainsString('<link rel="icon" href="'.url('/storage/logo.png').'">', $html);
+        $this->assertStringContainsString('<link rel="apple-touch-icon" href="'.url('/storage/logo.png').'">', $html);
+
+        // No icon or logo: the lodge's initial on its theme colour, at 32 and 180 px.
+        $this->club->update(['logo_url' => null]);
+        $this->assertMatchesRegularExpression('#<link rel="icon" href="'.preg_quote(url('/storage/site-icons/'.$this->club->id), '#').'/(\w+)-32\.png">#', $get());
+        $files = Storage::disk('public')->files('site-icons/'.$this->club->id);
+        $this->assertCount(2, $files);
+        $this->assertMatchesRegularExpression('#<link rel="apple-touch-icon" href="[^"]+/site-icons/\\d+/\\w+-180\\.png">#', $get());
+        foreach ($files as $file) {
+            $size = getimagesizefromstring((string) Storage::disk('public')->get($file));
+            $this->assertSame(str_ends_with($file, '-32.png') ? 32 : 180, $size[0]);
+            $this->assertSame('image/png', $size['mime']);
+        }
+
+        // Drawn once; drawn again (replacing the old files) when the theme colour changes.
+        $get();
+        $this->assertSame($files, Storage::disk('public')->files('site-icons/'.$this->club->id));
+        $this->setting('website_theme', 'classic:forest_moss');
+        $get();
+        $newFiles = Storage::disk('public')->files('site-icons/'.$this->club->id);
+        $this->assertCount(2, $newFiles);
+        $this->assertEmpty(array_intersect($files, $newFiles));
+        $this->assertSame([5, 46, 22], array_values(array_slice(imagecolorsforindex($image = imagecreatefromstring((string) Storage::disk('public')->get($newFiles[0])), imagecolorat($image, 0, 0)), 0, 3)));
     }
 
     public function test_a_page_marked_noindex_asks_search_engines_to_skip_it(): void

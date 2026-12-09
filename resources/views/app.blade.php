@@ -18,10 +18,8 @@
             @else
                 <link rel="canonical" href="{{ $seo['canonical'] }}">
             @endif
-            @if ($seo['icon'])
-                <link rel="icon" href="{{ $seo['icon'] }}">
-                <link rel="apple-touch-icon" href="{{ $seo['icon'] }}">
-            @endif
+            <link rel="icon" href="{{ $seo['icon'] }}">
+            <link rel="apple-touch-icon" href="{{ $seo['touch_icon'] }}">
             <meta property="og:type" content="website">
             <meta property="og:site_name" content="{{ $seo['site_name'] }}">
             <meta property="og:title" content="{{ $seo['title'] }}">

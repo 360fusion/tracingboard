@@ -113,7 +113,7 @@ defineProps({
         />
 
         <!-- SEO and web address (collapsible) -->
-        <PageEditSeoCard v-model:seo-open="seoOpen" :form="form" :club="club" :search-preview="searchPreview" :open-media-library="openMediaLibrary" />
+        <PageEditSeoCard v-model:seo-open="seoOpen" :form="form" :club="club" :settings-form="settingsForm" :search-preview="searchPreview" :open-media-library="openMediaLibrary" />
 
         <!-- Compact / expand every element -->
         <div v-if="form.blocks.length" class="flex items-center justify-end gap-2 text-xs">

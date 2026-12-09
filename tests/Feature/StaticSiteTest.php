@@ -202,6 +202,43 @@ class StaticSiteTest extends TestCase
         $this->assertStringContainsString('Redirect 301 "/old-page" "/history"', $this->file($release, '.htaccess'));
     }
 
+    public function test_a_build_carries_the_share_picture_and_tab_icons_with_absolute_addresses(): void
+    {
+        $release = $this->build();
+        $history = $this->file($release, 'history/index.html');
+
+        // No share image or logo: the page's hero picture, copied in and given the site's full address.
+        $this->assertStringContainsString('<meta property="og:image" content="https://www.fraternity.example/storage/media/7/crest.png">', $history);
+        $this->assertSame('png-bytes', $this->file($release, 'storage/media/7/crest.png'));
+
+        // The drawn icon, copied in, plus favicon.ico at the root (an ICO file holding the 32 px PNG).
+        $this->assertMatchesRegularExpression('#<link rel="icon" href="/storage/(site-icons/\d+/\w+-32\.png)">#', $history);
+        preg_match('#<link rel="icon" href="/storage/([^"]+)">#', $history, $icon);
+        preg_match('#<link rel="apple-touch-icon" href="/storage/([^"]+-180\.png)">#', $history, $touch);
+        $this->assertSame(Storage::disk('public')->get($icon[1]), $this->file($release, 'storage/'.$icon[1]));
+        $this->assertSame(Storage::disk('public')->get($touch[1]), $this->file($release, 'storage/'.$touch[1]));
+
+        $this->assertArrayHasKey('favicon.ico', StaticSiteBuilder::manifest($release));
+        $ico = $this->file($release, 'favicon.ico');
+        $this->assertSame([0, 1, 1], array_values(unpack('v3', $ico)));
+        $this->assertSame(Storage::disk('public')->get($icon[1]), substr($ico, 22));
+    }
+
+    public function test_the_favicon_of_a_build_is_the_lodge_logo_shrunk_to_32_pixels(): void
+    {
+        $logo = imagecreatetruecolor(300, 150);
+        ob_start();
+        imagepng($logo);
+        Storage::disk('public')->put('media/7/logo.png', (string) ob_get_clean());
+        $this->club->update(['logo_url' => rtrim(config('app.url'), '/').'/storage/media/7/logo.png']);
+
+        $release = $this->build();
+
+        $this->assertStringContainsString('<link rel="icon" href="/storage/media/7/logo.png">', $this->file($release, 'history/index.html'));
+        $size = getimagesizefromstring(substr($this->file($release, 'favicon.ico'), 22));
+        $this->assertSame([32, 32, 'image/png'], [$size[0], $size[1], $size['mime']]);
+    }
+
     public function test_a_version_built_for_a_folder_keeps_every_link_and_file_inside_it(): void
     {
         $this->club->update(['custom_domain' => null, 'domain_status' => 'pending']);

@@ -13,6 +13,7 @@ use App\Models\SiteDeployTarget;
 use App\Models\SiteRelease;
 use App\Models\User;
 use App\Support\ClubPermissions;
+use App\Support\SiteIcon;
 use App\Support\ZiggyScript;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -426,6 +427,8 @@ class StaticSiteBuilder
         $this->writeFile($dir.'/.htaccess', $this->htaccess($club));
         $this->writeFile($dir.'/_headers', $this->headersFile($club));
         $this->writeFile($dir.'/_redirects', $this->redirectsFile($club));
+        // Browsers ask for /favicon.ico without being told, and some tools only ever look there.
+        $this->writeFile($dir.'/favicon.ico', SiteIcon::ico($club));
         // GitHub Pages runs Jekyll otherwise, which leaves out every file starting with _ (these two).
         $this->writeFile($dir.'/.nojekyll', '');
     }

@@ -78,17 +78,50 @@ class SiteSeo
     }
 
     /**
+     * The picture a link preview shows: the page's share image, the site's, the club logo, then the first picture on
+     * the page (its opening hero or slideshow when it has one). Keep in step with sharePicture in PageEditSeoCard.vue.
+     */
+    public static function shareImage(Club $club, Page $page): ?string
+    {
+        $image = self::absoluteUrl($page->share_image)
+            ?? self::absoluteUrl($club->settings['share_image_url'] ?? null)
+            ?? self::absoluteUrl($club->logo_url);
+
+        foreach ($image === null ? ($page->blocks ?? []) : [] as $block) {
+            if (! is_array($block) || ! empty($block['hidden'])) {
+                continue;
+            }
+
+            $pictures = match ($block['type'] ?? null) {
+                'hero', 'media_text' => [$block['image_url'] ?? null],
+                'cta_banner' => [$block['image_url'] ?? null, $block['side_image_url'] ?? null],
+                'slideshow' => array_column(array_filter((array) ($block['slides'] ?? []), 'is_array'), 'image_url'),
+                'image' => [$block['url'] ?? null],
+                'images' => array_column(array_filter((array) ($block['items'] ?? []), 'is_array'), 'url'),
+                default => [],
+            };
+
+            foreach ($pictures as $picture) {
+                if ($url = self::absoluteUrl(is_string($picture) ? $picture : null)) {
+                    return $url;
+                }
+            }
+        }
+
+        return $image;
+    }
+
+    /**
      * @param  Collection<int, Event>  $events  upcoming public events, listed as structured data
-     * @return array{title: string, description: string, canonical: string, robots: string|null, image: string|null, site_name: string, icon: string|null, json_ld: string}
+     * @return array{title: string, description: string, canonical: string, robots: string|null, image: string|null, site_name: string, icon: string, touch_icon: string, json_ld: string}
      */
     public static function forPage(Club $club, Page $page, Request $request, Collection $events, bool $preview = false): array
     {
         $settings = $club->settings ?? [];
         $canonical = self::pageUrl($club, $page);
         $description = trim((string) ($page->meta_description ?: ($settings['seo_meta_description'] ?? '')));
-        $image = self::absoluteUrl($page->share_image)
-            ?? self::absoluteUrl($settings['share_image_url'] ?? null)
-            ?? self::absoluteUrl($club->logo_url);
+        $image = self::shareImage($club, $page);
+        $icons = SiteIcon::forClub($club);
 
         // A theme preview or a private page preview is not a real page, so it never goes in a search engine.
         $indexable = self::pageIndexable($club, $page) && ! $request->has('preview_theme') && ! $preview;
@@ -100,7 +133,8 @@ class SiteSeo
             'robots' => $indexable ? null : 'noindex, nofollow',
             'image' => $image,
             'site_name' => $club->name,
-            'icon' => self::absoluteUrl($settings['site_icon_url'] ?? null),
+            'icon' => $icons['icon'],
+            'touch_icon' => $icons['touch_icon'],
             'json_ld' => $indexable ? self::structuredData($club, $page, $events) : '',
         ];
     }
