@@ -4,12 +4,13 @@
 //   - emails are read from Mailpit on the server (staging sends all mail there), waiting for the queue;
 //   - every run makes fresh accounts (run-<who>.<stamp>@example.com) and its own made-up lodge to claim,
 //     because staging's directory holds the real lodges (9012 is a real one there);
-//   - checks that lean on the local demo's other lodge (Lodge of Fraternity is a real lodge's club on staging)
-//     are reported NOT COVERED instead of touching it.
+//   - the local demo's second lodge (Lodge of Fraternity, a real lodge's club on staging) is swapped for a
+//     made-up one of this run's own, run by a test admin of this run's own.
 // Usage: node tests/journeys/staging-run.mjs   (UNTIL=C to stop after a section)
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import crypto from 'crypto';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const HOST = 'staging.tracingboard.app';
@@ -20,6 +21,10 @@ const LODGE_NO = String(99000 + (Date.now() % 1000));
 // lodge in staging's directory, and all three meet at this run's hall.
 const UNITY_NO = String(98000 + (Date.now() % 1000));
 const AIDAN_NO = String(97000 + (Date.now() % 1000));
+// The second lodge (A19, G10, H1) and its admin, in place of the local demo's Lodge of Fraternity and admin@example.com.
+const OTHER_SLUG = `lodge-of-fraternity-${STAMP}`;
+const OTHER_EMAIL = `run-other-admin.${STAMP}@example.com`;
+const OTHER_PASS = crypto.randomBytes(12).toString('base64url');
 
 // Made-up lodges for this run, in a made-up hall: one to claim, two neighbours for the follow and search checks.
 const setup = `
@@ -30,6 +35,10 @@ App\\Models\\Province::firstOrCreate(['code' => 'journey_${STAMP}'], ['name' => 
 foreach ([['Wealden Lodge', '${LODGE_NO}'], ['Lodge of Unity ${STAMP}', '${UNITY_NO}'], ["St Aidan's Lodge ${STAMP}", '${AIDAN_NO}']] as [$name, $number]) {
     App\\Models\\Lodge::firstOrCreate(['slug' => Illuminate\\Support\\Str::slug($name.' '.$number)], ['club_type_id' => $craft->id, 'name' => $name, 'number' => $number, 'status' => 'active', 'masonic_hall_id' => $hall->id]);
 }
+$admin = App\\Models\\User::firstOrCreate(['email' => '${OTHER_EMAIL}'], ['name' => 'Alex Morgan ${STAMP}', 'password' => Illuminate\\Support\\Facades\\Hash::make('${OTHER_PASS}')]);
+$admin->forceFill(['email_verified_at' => now()])->save();
+$other = App\\Models\\Club::firstOrCreate(['slug' => '${OTHER_SLUG}'], ['club_type_id' => $craft->id, 'name' => 'The Lodge of Fraternity ${STAMP}', 'status' => 'active']);
+$other->users()->syncWithoutDetaching([$admin->id => ['role' => 'admin', 'status' => 'active']]);
 echo 'ok';`;
 const out = execFileSync('ssh', [...SSH, 'cd ~/staging.tracingboard.app/current && php artisan tinker --no-interaction'], { input: setup }).toString();
 if (!out.includes('ok')) throw new Error('setting up the test lodges failed: ' + out);
@@ -140,14 +149,11 @@ swap("site: `${BASE} (demo database club_manager_demo)`, lodge: 'Wealden Lodge N
 // Staging keeps one set of logins per run under its own key, beside the local ones.
 swap('file.full_run = {', `file.staging_runs = file.staging_runs || {}; file.staging_runs['${STAMP}'] = {`);
 
-// Checks that need the local demo's second lodge and its admin (admin@example.com) are not run here.
-const skip = (id, why) => {
-    const re = new RegExp(`await check\\('${id}', `);
-    if (!re.test(src)) throw new Error(`full-run.mjs changed: check ${id} not found`);
-    src = src.replace(re, `notCovered('${id}', 'staging', '${why}'); if (false) await check('${id}', `);
-};
-skip('A19', 'needs a second lodge run by a test account; Lodge of Fraternity is a real lodge club on staging');
-skip('G10', 'would make a test member a visitor at Lodge of Fraternity, a real lodge club on staging');
+// The second lodge and its admin are this run's own.
+swap("phone(browser, 'admin@example.com')", `phone(browser, '${OTHER_EMAIL}', '${OTHER_PASS}')`);
+swap("'The Lodge of Fraternity'", `'The Lodge of Fraternity ${STAMP}'`, true);
+swap('lodge-of-fraternity', OTHER_SLUG, true);
+swap("'Lodge no.': '9012'", `'Lodge no.': '${LODGE_NO}'`);
 
 // The report goes beside the local one, not over it.
 // Halls and the province group (J, K): this run's own made-up hall and province, never staging's real Durham or halls.
