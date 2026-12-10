@@ -16,12 +16,18 @@ const HOST = 'staging.tracingboard.app';
 const SSH = ['-o', 'BatchMode=yes', '-o', 'ControlMaster=auto', '-o', 'ControlPath=/tmp/cm-journey-%r@%h-%p', '-o', 'ControlPersist=20m', 'forge@167.99.193.125'];
 const STAMP = Date.now().toString(36).slice(-5);
 const LODGE_NO = String(99000 + (Date.now() % 1000));
+// The neighbour lodges are this run's own too (with the stamp in their names), so no search or button can reach a real
+// lodge in staging's directory, and all three meet at this run's hall.
+const UNITY_NO = String(98000 + (Date.now() % 1000));
+const AIDAN_NO = String(97000 + (Date.now() % 1000));
 
 // Made-up lodges for this run, in a made-up hall: one to claim, two neighbours for the follow and search checks.
 const setup = `
 $craft = App\\Models\\ClubType::where('code', 'craft_lodge')->firstOrFail();
-$hall = App\\Models\\MasonicHall::firstOrCreate(['slug' => 'riverside-masonic-hall-journey-test'], ['name' => 'Riverside Masonic Hall (journey test)', 'address_line_1' => '12 Mill Lane', 'town' => 'Ashford', 'postcode' => 'TN24 8AA', 'country' => 'England']);
-foreach ([['Wealden Lodge', '${LODGE_NO}'], ['Lodge of Unity', '99421'], ["St Aidan's Lodge", '99310']] as [$name, $number]) {
+$hall = App\\Models\\MasonicHall::firstOrCreate(['slug' => 'riverside-masonic-hall-${STAMP}'], ['name' => 'Riverside Masonic Hall ${STAMP} (journey test)', 'address_line_1' => '12 Mill Lane', 'town' => 'Ashford', 'postcode' => 'TN24 8AA', 'country' => 'England']);
+App\\Models\\MasonicHall::firstOrCreate(['slug' => 'kingsgate-masonic-hall-${STAMP}'], ['name' => 'Kingsgate Masonic Hall ${STAMP} (journey test)', 'address_line_1' => '3 Castle Street', 'town' => 'Dover', 'postcode' => 'CT16 1PT', 'country' => 'England']);
+App\\Models\\Province::firstOrCreate(['code' => 'journey_${STAMP}'], ['name' => 'Province of Journey Test ${STAMP}', 'grand_lodge_id' => App\\Models\\Province::where('code', 'durham')->value('grand_lodge_id'), 'country' => 'England', 'region' => 'Journey test']);
+foreach ([['Wealden Lodge', '${LODGE_NO}'], ['Lodge of Unity ${STAMP}', '${UNITY_NO}'], ["St Aidan's Lodge ${STAMP}", '${AIDAN_NO}']] as [$name, $number]) {
     App\\Models\\Lodge::firstOrCreate(['slug' => Illuminate\\Support\\Str::slug($name.' '.$number)], ['club_type_id' => $craft->id, 'name' => $name, 'number' => $number, 'status' => 'active', 'masonic_hall_id' => $hall->id]);
 }
 echo 'ok';`;
@@ -35,7 +41,7 @@ const swap = (from, to, all = false) => {
 };
 
 // Accounts: fresh addresses each run; SQL that names the Secretary's address uses the variable.
-src = src.replace(/run-([a-z0-9]+)@example\.com/g, `run-$1.${STAMP}@example.com`);
+src = src.replace(/run-([a-z0-9-]+)@example\.com/g, `run-$1.${STAMP}@example.com`);
 
 // Database and artisan over SSH; no demo reset.
 swap("const artisan = (...args) => sh('php', ['artisan', ...args]);", `
@@ -122,7 +128,14 @@ swap("    artisan('superadmin:grant', sa.email);", `    artisan('superadmin:gran
 
 // The lodge to claim is this run's made-up one.
 swap("'/lodges/wealden-lodge-9012'", `'/lodges/wealden-lodge-${LODGE_NO}'`, true);
-src = src.replace(/lodge-of-unity-4421/g, 'lodge-of-unity-99421');
+src = src.replace(/lodge-of-unity-4421/g, `lodge-of-unity-${STAMP}-${UNITY_NO}`);
+swap("'Lodge of Unity'", `'Lodge of Unity ${STAMP}'`, true);
+swap(`"St Aidan's Lodge"`, `"St Aidan's Lodge ${STAMP}"`, true);
+swap("'Find it in the directory', 'Unity'", `'Find it in the directory', 'Unity ${STAMP}'`);
+swap('/superadmin/lodges?q=Unity', `/superadmin/lodges?q=${UNITY_NO}`, true);
+swap('/superadmin/lodges?q=Aidan', `/superadmin/lodges?q=${AIDAN_NO}`, true);
+swap('/superadmin/lodges?q=Wealden', `/superadmin/lodges?q=${LODGE_NO}`, true);
+swap("'/lodges?q=Aidan'", `'/lodges?q=${STAMP}'`, true);
 swap("site: `${BASE} (demo database club_manager_demo)`, lodge: 'Wealden Lodge No. 9012'", `site: 'https://${HOST} (staging)', lodge: 'Wealden Lodge No. ${LODGE_NO} (made up for this run)'`);
 // Staging keeps one set of logins per run under its own key, beside the local ones.
 swap('file.full_run = {', `file.staging_runs = file.staging_runs || {}; file.staging_runs['${STAMP}'] = {`);
@@ -137,13 +150,21 @@ skip('A19', 'needs a second lodge run by a test account; Lodge of Fraternity is 
 skip('G10', 'would make a test member a visitor at Lodge of Fraternity, a real lodge club on staging');
 
 // The report goes beside the local one, not over it.
+// Halls and the province group (J, K): this run's own made-up hall and province, never staging's real Durham or halls.
+swap("'Riverside Masonic Hall'", `'Riverside Masonic Hall ${STAMP}'`, true);
+swap("slug='riverside-masonic-hall'", `slug='riverside-masonic-hall-${STAMP}'`, true);
+swap('kingsgate-masonic-hall', `kingsgate-masonic-hall-${STAMP}`, true);
+swap("'Kingsgate Masonic Hall'", `'Kingsgate Masonic Hall ${STAMP}'`, true);
+swap("code='durham'", `code='journey_${STAMP}'`, true);
+
 swap('full-run-report.md', 'staging-run-report.md', true);
 swap("'# Full run report'", "'# Staging run report'");
 swap('key "full_run"', `key "staging_runs" → "${STAMP}"`);
 
 const target = `${HERE}/out/staging-run.generated.mjs`;
 fs.mkdirSync(`${HERE}/out`, { recursive: true });
-fs.writeFileSync(target, src.replace("from './lib.mjs'", "from '../lib.mjs'"));
+// The generated script sits one folder down, in out/.
+fs.writeFileSync(target, src.replace(/from '\.\/([\w-]+\.mjs)'/g, "from '../$1'").replace("from '../../resources/", "from '../../../resources/"));
 process.env.DEMO_URL = `https://${HOST}`;
 // The cookie staging's password page sets, worked out on the server from its own password, so no password travels.
 process.env.STAGING_COOKIE = execFileSync('ssh', [...SSH, 'cd ~/staging.tracingboard.app/current && php artisan tinker --no-interaction'], {
