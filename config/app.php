@@ -85,6 +85,13 @@ return [
     | A shared password in front of a staging site, so neither people nor crawlers can open it. Off while the password
     | is empty, and never applied in production (RequireStagingPassword).
     */
+    /*
+    | TRUSTED_PROXIES: comma separated IPs, or * for a load balancer or Cloudflare's proxy in front, so HTTPS, the client
+    | IP and rate limits are read correctly. Leave it empty while visitors reach this server directly. Read here (not in
+    | bootstrap/app.php, which runs before .env is loaded) and applied in AppServiceProvider.
+    */
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
     'staging_password' => [
         'user' => env('STAGING_USER', 'staging'),
         'password' => env('STAGING_PASSWORD'),

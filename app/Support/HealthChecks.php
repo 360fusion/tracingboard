@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Models\User;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Launchpad\Health\Heartbeat;
@@ -55,7 +54,11 @@ final class HealthChecks
         $url = (string) config('app.url');
         $add('App address', str_starts_with($url, 'https://') && ! preg_match('#//(localhost|127\.|[^/]*\.test)#', $url), "APP_URL is {$url}: links in emails are built from it, so it must be the live https address");
         $add('Secure cookies', (bool) config('session.secure'), 'SESSION_SECURE_COOKIE=true on a site served over https');
-        $add('Proxies trusted', Request::getTrustedProxies() !== [], 'TRUSTED_PROXIES when a load balancer or Cloudflare is in front, or the client IP and https are read wrongly');
+        // Whether a proxy is in front cannot be seen from here, so this only reports the setting.
+        $proxies = (string) config('app.trusted_proxies');
+        $add('Proxies trusted', true, $proxies !== ''
+            ? "TRUSTED_PROXIES is {$proxies}"
+            : 'TRUSTED_PROXIES is not set: right while visitors reach this server directly. Set it if a load balancer or Cloudflare\'s proxy (orange cloud) is put in front, or the client IP and https are read wrongly');
 
         // Without these each page reads every config file and registers every route again: run php artisan optimize on deploy.
         $add('Config and routes cached', app()->configurationIsCached() && app()->routesAreCached() && app()->eventsAreCached(), 'php artisan optimize after each deploy (config, routes, events and views); without it every page is slower');
